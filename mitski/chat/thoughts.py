@@ -66,7 +66,9 @@ class InnerThoughts(Component):
             log.info("#%s: (%d/5) %s", getattr(channel, "name", cid), motivation, thought or "(nothing)")
             if not thought:
                 return
-            if motivation >= int(self.cfg.THOUGHT_MIN_MOTIVATION) and self.app.ambient.may_join(cid):
+            joined = motivation >= int(self.cfg.THOUGHT_MIN_MOTIVATION) and self.app.ambient.may_join(cid)
+            self.app.turnlog.decided(channel, window, thought, motivation, pick, joined)
+            if joined:
                 target = window[pick - 1] if 1 <= pick <= len(window) else None
                 if target is None or target.author.id == self.me.id:
                     target = next((m for m in reversed(window) if m.author.id != self.me.id), window[-1])

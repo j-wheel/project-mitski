@@ -428,6 +428,14 @@ SECTIONS = (
                 "in a conversation, she also reads this many of the channel's messages before it (the rest of the chat, not just her thread with them), so she doesn't lose what's going on",
             ),
             Option(
+                "THREAD_LINKS",
+                True,
+                "in a busy chat (3 or more people talking) her helper model works out which earlier message each new "
+                'one answers, so she reads (replying to anna: "what game...") even when nobody used discord\'s reply. '
+                "each message is worked out once, about one quick call per reply in a busy chat. false = only real "
+                "replies are marked",
+            ),
+            Option(
                 "TIMEZONE",
                 "",
                 'for knowing what time of day it is, e.g. "Europe/London". empty = this computer\'s clock',
@@ -530,6 +538,16 @@ SECTIONS = (
             Option(
                 "DOWNTIME_MAX_WAIT_H", 12, "hours saved work waits at most, it runs anyway after that (one at a time)"
             ),
+            Option(
+                "PRACTICE",
+                True,
+                "while she rests (DOWNTIME) with nothing else to do, she practises on her old chats (data/train.jsonl): "
+                "she writes a few replies, a checklist scores how human each one reads, and her real reply next to "
+                "her worst one goes to data/preferences.jsonl for the preference pass in training. needs "
+                "PREFERENCE_LOG. data/val.jsonl is never used, so the turing test stays fair",
+            ),
+            Option("PRACTICE_PER_DAY", 30, "most chats she practises on in a day"),
+            Option("PRACTICE_REPLIES", 3, "replies she writes for each chat she practises on"),
             Option(
                 "MEMORY_EMBED_URL",
                 "",
@@ -703,6 +721,15 @@ SECTIONS = (
             Option("MIN_P", 0.0, ""),
             Option("PRESENCE_PENALTY", 1.5, "stops her repeating herself. if her wording gets odd, try 0.5-1.0"),
             Option("REPEAT_PENALTY", 1.0, ""),
+            Option(
+                "DRY_MULTIPLIER",
+                0.0,
+                "the DRY repetition sampler, for her replies only: it pushes back on repeating a run of words she just "
+                'wrote (a "HI HI HI ..." loop 50 long), but leaves short repeats alone ("😭😭😭", "NO NO NO"), unlike '
+                "PRESENCE_PENALTY, which counts any word used twice. 0 = off, 0.8 is a common setting",
+            ),
+            Option("DRY_ALLOWED_LENGTH", 4, "how many tokens can repeat before DRY starts pushing back"),
+            Option("DRY_BASE", 1.75, "how fast DRY pushes harder as a repeat gets longer"),
             Option("MAX_TOKENS", 1000, "max tokens per reply"),
             Option("MAX_LINES", 8, "max separate messages per reply (most of her replies are much shorter)"),
             Option(
@@ -724,8 +751,15 @@ SECTIONS = (
             Option(
                 "REPLY_PING",
                 True,
-                'ping people when she uses discord\'s reply. "auto" = only when others talked in between',
+                "ping people when she uses discord's reply. \"auto\" = when others talked in between (so it's clear "
+                "who she means), otherwise REPLY_PING_CHANCE",
                 choices=("auto",),
+            ),
+            Option(
+                "REPLY_PING_CHANCE",
+                0.0,
+                'with REPLY_PING "auto": chance her discord reply pings them anyway when nobody else talked in '
+                "between. 0 = never, 1 = always",
             ),
         ),
     ),
@@ -772,6 +806,12 @@ SECTIONS = (
             Option("READ_CPS", 25, 'reading speed, longer messages take longer to "read"'),
             Option("TYPING_CPS", 9, "typing speed, characters per second"),
             Option("DEBOUNCE_SEC", 4, "wait until someone stops sending/typing before answering them"),
+            Option(
+                "DEBOUNCE_UNFINISHED_SEC",
+                6,
+                'extra seconds she waits when their last message looks unfinished ("wait", "ok so", ending in "and", '
+                '"but" or a comma), so she doesn\'t answer half a thought. 0 = off',
+            ),
             Option("DISTRACTED_CHANCE", 0.15, "sometimes she takes a while (dms and joining in only)"),
             Option("DISTRACTED_DELAY", [15, 60], "seconds"),
             Option(
@@ -878,6 +918,14 @@ SECTIONS = (
                 "and the redo passes, she keeps both with the chat they were for (data/preferences.jsonl), so "
                 "training/train_qwen.py can teach her lora to write the good one the first time. never with minors or "
                 "opted-out people",
+            ),
+            Option(
+                "TURN_LOG",
+                True,
+                "every time her inner thoughts (INNER_THOUGHTS) decide whether to join a chat, she keeps the chat, the "
+                "thought and the choice with what happened in the next 5 minutes: did she say something, did anyone "
+                "answer or react, did someone ask for her when she stayed quiet (data/turns.jsonl). it's for teaching "
+                "her when to join in later. never with minors or opted-out people",
             ),
         ),
     ),

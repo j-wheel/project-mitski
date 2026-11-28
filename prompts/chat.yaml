@@ -300,6 +300,12 @@ replying_to_someone: "(replying to someone)"
 # fills in: {name}
 replying_to: "(replying to {name})"
 
+# the same when it replies to a message a few lines back, so she knows which one. fills in: {name}, {quote}
+replying_to_quote: '(replying to {name}: "{quote}")'
+
+# fills in: {quote}
+replying_to_you_quote: '(replying to your "{quote}")'
+
 # what she says after .forgetme. fills in: {prefix}
 privacy_forgot: >-
   done, i forgot what i knew about u and i won't remember new stuff. `{prefix}rememberme` if u change ur mind

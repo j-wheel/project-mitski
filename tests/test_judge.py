@@ -45,6 +45,19 @@ async def test_a_case_can_pick_what_is_graded_or_skip_it():
     assert set(some.scores) == {"voice", "fits"} and none.scores == {}
 
 
+async def test_commands_and_their_answers_are_not_graded():
+    judge = FakeJudge()
+    wake = case(
+        setup={"asleep_hours": 2},
+        turns=[{"from": "owner", "text": "!wake all", "to_her": False}, {"from": "anna", "text": "mitski u there"}],
+        replies=["mm im here"],
+    )
+    [r] = await run([wake], live=None, judge=judge)
+    assert any("woke up" in s for s in r.sent)
+    assert r.chat == ["anna: mitski u there", "mitski: mm im here"]
+    assert "woke up" not in judge.asked[0] and "!wake" not in judge.asked[0]
+
+
 async def test_silence_is_not_graded():
     judge = FakeJudge()
     [r] = await run([case(replies=[""] * 3, expect={})], live=None, judge=judge)

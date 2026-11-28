@@ -57,6 +57,7 @@ class Downtime(Component):
             return
         key, why = self._next()
         if key is None:
+            await self._spare_time()
             return
         since, make, what = self.waiting.pop(key)
         self.working = what
@@ -69,6 +70,18 @@ class Downtime(Component):
         finally:
             self.working = ""
             self.done += 1
+
+    async def _spare_time(self):
+        practice = getattr(self.app, "practice", None)
+        if practice is None or not self.resting() or not practice.wants():
+            return
+        self.working = "practising on an old chat"
+        try:
+            await practice.practise()
+        except Exception:
+            log.warning("practising failed", exc_info=True)
+        finally:
+            self.working = ""
 
     async def run(self):
         while True:

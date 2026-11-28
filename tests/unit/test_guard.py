@@ -110,6 +110,28 @@ def test_long_runs_are_calmed_down():
     assert guard.calm("heyyy") == "heyyy"
 
 
+@pytest.mark.parametrize(
+    ("line", "calmed"),
+    [
+        ("i love you " * 6, "i love you i love you i love you i love you"),
+        ("ok wait ok wait ok wait ok wait ok wait", "ok wait ok wait ok wait ok wait"),
+        ("😭" * 40, "😭😭😭😭"),
+    ],
+)
+def test_loops_are_cut_to_a_few(line, calmed):
+    assert guard.calm(line.strip()) == calmed
+
+
+@pytest.mark.parametrize("line", ["HI " * 50, "it was like cousin cousin cousin cousin cousin", "hug " * 6])
+def test_word_loops_are_left_for_the_redo(line):
+    assert guard.gibberish(line.strip()) and guard.calm(line.strip()) == line.strip()
+
+
+@pytest.mark.parametrize("line", ["NO NO NO", "no no no no", "omg omg", "the the", "HI HI HI", "😭😭😭"])
+def test_her_own_short_repeats_stay(line):
+    assert guard.calm(line) == line
+
+
 def test_doing_the_work():
     assert guard.does_the_work(["1. preheat the oven", "2. mix the flour and eggs"])
     assert guard.does_the_work(["```python\nprint(1)\n```"])

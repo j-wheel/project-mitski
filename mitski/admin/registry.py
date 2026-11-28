@@ -100,6 +100,7 @@ GROUPS = (
             ),
             Command("sleepinclude", ("si",), "<server ...>", "undo sleepexclude"),
             Command("listsleep", ("ls", "sleepstatus"), "", "sleep settings, and where she's asleep or quiet now"),
+            Command("quiet", ("q",), "<min|off> [server]", "completely quiet in a server, or everywhere without one"),
         ),
     ),
     (
@@ -115,10 +116,6 @@ GROUPS = (
             Command("busy", ("bz",), "<min> [what]", "make her busy for a while"),
             Command("free", ("fr",), "[min]", "make her free for a while, whatever her plan says"),
         ),
-    ),
-    (
-        "quiet",
-        (Command("quiet", ("q",), "<min|off> [server]", "completely quiet in a server, or everywhere without one"),),
     ),
     (
         "her profile",
@@ -140,7 +137,7 @@ GROUPS = (
             Command("stats", ("st",), "", "reply latency, llm calls per reply, time per stage, fallbacks"),
             Command("prefix", ("px", "setprefix"), "[new]", "show or change what commands start with"),
             Command("reload", ("rl", "restart"), "", "restart her: reloads her code, config, prompts and services"),
-            Command("help", ("h", "commands"), "", "this list"),
+            Command("help", ("h", "commands"), "[command]", "the list of commands, or more about one of them"),
         ),
     ),
 )
@@ -174,13 +171,30 @@ def parse(text, prefix):
     return Invocation(head.lower(), name, rest, snowflakes(rest))
 
 
-def help_text(prefix):
-    blocks = [f"**commands** (prefix `{prefix}`)"]
+COMMANDS = {c.name: c for _title, commands in GROUPS for c in commands}
+
+
+def _usage(c, prefix):
+    return f"`{f'{prefix}{c.name} {c.args}'.strip()}`"
+
+
+def _details(c, prefix):
+    aliases = " ".join(f"`{prefix}{a}`" for a in c.aliases)
+    return f"{_usage(c, prefix)}\n{c.about}" + (f"\n-# also {aliases}" if aliases else "")
+
+
+def help_text(prefix, topic=""):
+    word = (topic or "").strip().lower()
+    word = word[len(prefix) :] if prefix and word.startswith(prefix.lower()) else word
+    if not word:
+        lines = [f"**commands** · `{prefix}help <command>` for more"]
+        for title, commands in GROUPS:
+            lines.append(f"**{title}** " + " ".join(f"`{c.name}`" for c in commands))
+        return "\n".join(lines)
     for title, commands in GROUPS:
-        lines = [f"**{title}**"]
-        for c in commands:
-            usage = f"{prefix}{c.name} {c.args}".strip()
-            aliases = " · ".join(f"`{prefix}{a}`" for a in c.aliases)
-            lines += [f"`{usage}` · {aliases}", f"-# {c.about}"]
-        blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
+        if word == title:
+            return f"**{title}**\n" + "\n".join(f"{_usage(c, prefix)} {c.about}" for c in commands)
+    name = PHRASES.get(word) or LOOKUP.get(word)
+    if name is None:
+        return f"no command called `{word}`, `{prefix}help` lists them"
+    return _details(COMMANDS[name], prefix)

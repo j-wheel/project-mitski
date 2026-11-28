@@ -169,6 +169,7 @@ class FakeMessage:
 
     async def reply(self, content, mention_author=False, allowed_mentions=None):
         msg = FakeMessage(self.channel, self.channel.client.user, content, reference=self)
+        msg.pinged = mention_author
         self.channel.client.sent.append(msg)
         return msg
 

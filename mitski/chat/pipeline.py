@@ -15,6 +15,7 @@ from mitski.chat.addressing import QUESTIONY
 from mitski.chat.messages import clean
 from mitski.chat.patterns import LIST_LINE, LOW_EFFORT, NEVER, PING_TAG, ROBOTIC, SERVILE
 from mitski.chat.policy import explicit
+from mitski.chat.turns import looks_unfinished
 from mitski.core import logs, voice
 from mitski.core.collections import BoundedDict
 from mitski.core.component import Component
@@ -305,13 +306,20 @@ class ReplyPipeline(Component):
 
     async def wait_quiet(self, key, max_wait=20.0, debounce=None):
         debounce = self.cfg.DEBOUNCE_SEC if debounce is None else debounce
-        start = time.monotonic()
+        start, extra, last = time.monotonic(), 0.0, None
         while time.monotonic() - start < max_wait:
             now = time.monotonic()
+            waiting = self.state.waiting.get(key)
+            if waiting is not last:
+                last = waiting
+                extra = self.cfg.DEBOUNCE_UNFINISHED_SEC if looks_unfinished(getattr(waiting, "content", "")) else 0.0
+                if extra:
+                    log.debug("%s looks unfinished, waiting %gs more", cut(waiting.content, 60), extra)
+            debounce_now = debounce + extra
             typing_at = self.state.last_typing.get(key, NEVER)
             sent_at = self.state.last_msg_time.get(key, NEVER)
             typed = typing_at <= sent_at or now - typing_at >= TYPING_SETTLE
-            if now - sent_at >= debounce and typed:
+            if now - sent_at >= debounce_now and typed:
                 return
             await asyncio.sleep(0.25)
 
@@ -928,11 +936,17 @@ class ReplyPipeline(Component):
             can_ping=addr is not None and self.app.sender.may_ping(addr.author),
         )
         since = [a for a in after if a not in (self.me.id, d.to_id)]
-        d.reply_ping = self.cfg.reply_ping if self.cfg.reply_ping != "auto" else bool(since)
+        d.reply_ping = self._reply_ping(bool(since))
         if reply.layout == shape.THREADED:
             d.kind, d.msg, d.user = "reply", addr, addr.author
         reply.delivery = d
         return d
+
+    def _reply_ping(self, others_between):
+        mode = self.cfg.reply_ping
+        if mode != "auto":
+            return mode
+        return others_between or random.random() < float(self.cfg.REPLY_PING_CHANCE)
 
     async def _answer_groups(self, reply):
         things = reply.things

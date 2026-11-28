@@ -17,6 +17,7 @@ from mitski.chat.drafts import DraftFilter
 from mitski.chat.messages import MessageView, short_name
 from mitski.chat.pipeline import ReplyPipeline
 from mitski.chat.policy import ContentPolicy
+from mitski.chat.practice import Practice
 from mitski.chat.preferences import Preferences
 from mitski.chat.review import DraftReview
 from mitski.chat.router import MessageRouter
@@ -25,6 +26,8 @@ from mitski.chat.situation import Situation
 from mitski.chat.state import ChatState
 from mitski.chat.style import Style
 from mitski.chat.thoughts import InnerThoughts
+from mitski.chat.threads import Threads
+from mitski.chat.turnlog import TurnLog
 from mitski.core import logs
 from mitski.core.clock import Clock
 from mitski.core.identity import Identity
@@ -113,7 +116,10 @@ class App:
         self.addressing = Addressing(self)
         self.ambient = Ambient(self)
         self.thoughts = InnerThoughts(self)
+        self.threads = Threads(self)
+        self.turnlog = TurnLog(self)
         self.preferences = Preferences(self)
+        self.practice = Practice(self)
         self.ages = AgeGuard(self)
         self.policy = ContentPolicy(self)
         self.identity = Identity(cfg)

@@ -14,6 +14,7 @@ class MessageRouter(Component):
     async def route(self, msg):
         if msg.guild is not None and self.messages.allowed_channel(msg.channel):
             self.state.chan_log[msg.channel.id].append((msg.id, msg.author.id))
+            self.app.turnlog.saw(msg)
         if self._worth_keeping(msg):
             self.app.chatlog.keep(msg)
         if not self._from_a_person(msg):

@@ -484,16 +484,17 @@ class AdminCommands(Component):
             self.state.stats(),
             self.llm.cache_report(),
             self.app.downtime.report(),
+            self.app.practice.report(),
             f"{len(self.app.tasks)} background tasks running",
         ]
 
     async def _help(self, call):
-        return [help_text(self.cfg.COMMAND_PREFIX)]
+        return [help_text(self.cfg.COMMAND_PREFIX, call.rest)]
 
     async def _reload(self, call):
         log.info("reloading (%s)", call.cmd)
         self.app.reload_soon()
-        return ["reloading, back in a few seconds"]
+        return ["meow"]
 
     async def _profile(self, call):
         me = self.app.self_profile

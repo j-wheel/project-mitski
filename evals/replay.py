@@ -42,6 +42,8 @@ HERS = (
     "NOTES_MODEL",
 )
 LOW_SCORE = 3.5
+# how she types (slang, apostrophes, typos...), on top of HERS for live runs so replies look like what she sends
+TYPING_EXTRA = {"STRIP_PERIODS", "MAX_LINES", "DROP_UNKNOWN_EMOJIS"}
 
 
 @dataclass
@@ -54,6 +56,7 @@ class Case:
     setup: dict = field(default_factory=dict)
     rubric: dict = field(default_factory=dict)
     judge: object = None
+    expect_live: dict | None = None
 
     @classmethod
     def from_json(cls, raw):
@@ -66,7 +69,11 @@ class Case:
             setup=raw.get("setup", {}),
             rubric=raw.get("rubric", {}),
             judge=raw.get("judge"),
+            expect_live=raw.get("expect_live"),
         )
+
+    def expected(self, live):
+        return self.expect_live if live and self.expect_live is not None else self.expect
 
 
 @dataclass
@@ -89,13 +96,23 @@ class Result:
         return sum(s for s, _ in self.scores.values()) / len(self.scores) if self.scores else None
 
 
-def her_settings(path=None):
+def _her_config(path=None):
     path = Path(path) if path else Paths.discover(create=False).config
     if not path.exists():
         return {}
-    values = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def her_settings(path=None):
     keep = set(HERS) | {o.key for s in SECTIONS if s.title.startswith("generation") for o in s.options}
-    return {k: v for k, v in values.items() if k in keep and k not in QUIET_WORLD}
+    return {k: v for k, v in _her_config(path).items() if k in keep and k not in QUIET_WORLD}
+
+
+def her_typing(path=None, typos=False):
+    keys = {o.key for s in SECTIONS if s.title.startswith("how she types") for o in s.options} | TYPING_EXTRA
+    if not typos:
+        keys = {k for k in keys if not k.startswith("TYPO")}
+    return {k: v for k, v in _her_config(path).items() if k in keys}
 
 
 def load_cases(paths, only=None):
@@ -143,6 +160,16 @@ def prepare(world, setup):
         world.app.away.sleep(gid, setup["asleep_hours"], "eval")
     for name in setup.get("ignored", []):
         world.app.cfg.ignored.add(world.person(name).id)
+    likes = setup.get("likes") or {}
+    if likes:
+        world.app.cfg.MEMORY = True
+        world.app.memory.enabled = True
+    for name, like in likes.items():
+        person = world.person(name)
+        world.app.memory.touch(person, "")
+        d = world.app.memory.get(person.id)
+        if d is not None:
+            world.app.feelings.regard(d)["like"] = float(like)
 
 
 def too_low(expect, scores):
@@ -170,6 +197,9 @@ async def run_case(case, root, live, judge=None, base=None):
             seen = len(world.client.sent)
             await world.app.router.route(world.say(author, turn["text"], turn.get("to_her", True)))
             await settle(world.app, timeout=180)
+            if turn["text"].startswith(world.app.cfg.COMMAND_PREFIX):
+                # a command and what the bot answers it with aren't her talking, so the judge doesn't see them
+                continue
             chat.append(f"{author.name}: {turn['text']}")
             chat += [f"{world.her.name}: {m.content}" for m in world.client.sent[seen:]]
         sent = world.sent_text()
@@ -184,7 +214,8 @@ async def run_case(case, root, live, judge=None, base=None):
     fallbacks = Counter()
     for t in world.app.metrics.done:
         fallbacks.update(t.events)
-    failures = check(case.expect, sent) + too_low(case.expect, scores)
+    expect = case.expected(live)
+    failures = check(expect, sent) + too_low(expect, scores)
     return Result(case, sent, failures, seconds, calls, fallbacks, scores, chat)
 
 
@@ -339,9 +370,11 @@ def main(argv=None):
         parser.error("--judge without a URL grades with her own model, so it needs --live")
     logs.setup("WARNING")
     judge = Judge(args.judge, args.judge_model, args.judge_runs) if args.judge is not None else None
-    base = her_settings() if args.live and not args.defaults else {}
+    base = {**her_settings(), **her_typing(typos=True)} if args.live and not args.defaults else {}
     if args.live:
-        source = "the built-in persona" if args.defaults or not base else "her persona and settings from mitski.yaml"
+        source = (
+            "the built-in persona" if args.defaults or not base else "her persona, settings and typing from mitski.yaml"
+        )
         print(f"live at {args.live} with {source}" + (f", judged by {args.judge or 'her own model'}" if judge else ""))
     results = asyncio.run(run(load_cases(args.files, args.only), args.live, judge, base))
     ok = report(results)

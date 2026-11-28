@@ -120,20 +120,26 @@ async def test_feedback_no_longer_lists_every_command(world):
     assert "!stats" not in out
 
 
-async def test_help_lists_commands_aliases_and_descriptions_with_the_live_prefix(world):
-    world.app.cfg.COMMAND_PREFIX = "?"
-    msg = FakeMessage(world.channel, world.owner, "?h")
+async def asked_help(world, text):
     before = len(world.channel.messages)
-    await world.app.router.route(msg)
-    sent = world.channel.messages[before:]
-    text = "\n".join(m.content for m in sent)
-    assert all(len(m.content) <= 2000 for m in sent)
+    await world.app.router.route(FakeMessage(world.channel, world.owner, text))
+    return "\n".join(m.content for m in world.channel.messages[before:])
+
+
+async def test_help_lists_every_command_in_short_with_the_live_prefix(world):
+    world.app.cfg.COMMAND_PREFIX = "?"
+    text = await asked_help(world, "?h")
+    assert len(text) < 1000 and "`?help <command>`" in text
     for _title, cmds in GROUPS:
         for c in cmds:
-            assert f"?{c.name}" in text
-            assert all(f"`?{a}`" in text for a in c.aliases)
-            assert c.about in text
+            assert f"`{c.name}`" in text and c.about not in text
     assert "`!" not in text
+
+
+async def test_help_about_one_command_shows_its_aliases_and_what_it_does(world):
+    world.app.cfg.COMMAND_PREFIX = "?"
+    text = await asked_help(world, "?help ac")
+    assert "`?addchannel <id ...>`" in text and "add channels she talks in" in text and "`?addchannels`" in text
 
 
 async def test_strangers_are_ignored_everywhere(world):

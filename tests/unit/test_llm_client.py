@@ -31,6 +31,17 @@ def test_breaker_reopens_only_after_the_pause():
     assert not b.open
 
 
+def test_dry_is_for_her_replies_only_and_off_by_default(make_cfg):
+    off = LlamaClient(App(make_cfg()))._payload("p", None, None, None, False, None, False, None)
+    assert "dry_multiplier" not in off
+    on = LlamaClient(App(make_cfg(DRY_MULTIPLIER=0.8, DRY_ALLOWED_LENGTH=3, DRY_BASE=2.0)))
+    reply = on._payload("p", None, None, None, False, None, False, None)
+    assert reply["dry_multiplier"] == 0.8 and reply["dry_allowed_length"] == 3 and reply["dry_base"] == 2.0
+    assert reply["dry_penalty_last_n"] > 0
+    helper = on._payload("p", None, None, None, True, None, False, None)
+    assert "dry_multiplier" not in helper
+
+
 @pytest.fixture
 def client(make_cfg):
     return LlamaClient(App(make_cfg(LLM_TIMEOUT_SEC=0.05, LLM_PAUSE_AFTER=2, LLM_PAUSE_SEC=60)))

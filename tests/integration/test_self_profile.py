@@ -151,7 +151,7 @@ async def test_reload_restarts_her(world, monkeypatch):
 
     world.client.close = close
     out = await command(world, "!reload")
-    assert "reloading" in out and world.app.reload_requested
+    assert out and world.app.reload_requested
     world.app.reload_soon(0)
 
 

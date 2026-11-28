@@ -5,12 +5,17 @@ from datetime import timedelta
 import discord
 
 from mitski.chat.messages import short_name
+from mitski.core import logs
 from mitski.core.collections import BoundedDict
 from mitski.core.component import Component
+from mitski.core.text import cut
 from mitski.core.texts import say, wording
 
 HISTORY_FRESH_SEC = 8.0
 STICKY_SLACK = 10
+QUOTE_CHARS = 50
+
+log = logs.get("context")
 
 
 @dataclass
@@ -103,20 +108,7 @@ class ContextBuilder(Component):
             role = "assistant" if m.author.id == self.me.id else "user"
             text = self.messages.text(m)
             if role == "user" and names:
-                note = ""
-                ref = m.reference.message_id if m.reference else None
-                if ref and (i == 0 or msgs[i - 1].id != ref):
-                    parent = by_id.get(ref) or (
-                        m.reference.resolved if isinstance(m.reference.resolved, discord.Message) else None
-                    )
-                    if parent is not None and parent.author.id != m.author.id:
-                        note = (
-                            (" " + wording("chat.replying_to_you"))
-                            if parent.author.id == self.me.id
-                            else (" " + wording("chat.replying_to_someone"))
-                            if parent.author.id in self.cfg.ignored
-                            else (" " + say("chat.replying_to", name=self.messages.call(parent.author)))
-                        )
+                note = self._reply_note(m, msgs, i, by_id)
                 text = f"{self.messages.call(m.author)}{note}: {text}"
             if turns and turns[-1][0] == role:
                 turns[-1][1] += "\n" + text
@@ -133,6 +125,27 @@ class ContextBuilder(Component):
         if need_user_last and turns[-1][0] != "user":
             return None
         return turns
+
+    def _reply_note(self, m, msgs, i, by_id):
+        ref = m.reference.message_id if m.reference else self.app.threads.parent_id(m.id)
+        if not ref or (i > 0 and msgs[i - 1].id == ref):
+            return ""
+        parent = by_id.get(ref)
+        if parent is None and m.reference is not None and isinstance(m.reference.resolved, discord.Message):
+            parent = m.reference.resolved
+        if parent is None or parent.author.id == m.author.id:
+            return ""
+        if parent.author.id in self.cfg.ignored:
+            return " " + wording("chat.replying_to_someone")
+        at = next((k for k, x in enumerate(msgs) if x.id == parent.id), None)
+        # a few lines back, it says which message, not just whose
+        quote = cut(self.messages.text(parent), QUOTE_CHARS) if at is not None and i - at > 2 else ""
+        if parent.author.id == self.me.id:
+            return " " + (say("chat.replying_to_you_quote", quote=quote) if quote else wording("chat.replying_to_you"))
+        name = self.messages.call(parent.author)
+        return " " + (
+            say("chat.replying_to_quote", name=name, quote=quote) if quote else say("chat.replying_to", name=name)
+        )
 
     def part_of_convo(self, m, user_id):
         if m.author.id == user_id:
@@ -233,5 +246,10 @@ class ContextBuilder(Component):
             }
             | self.messages.speaker_names()
         )
+        if names:
+            try:
+                await self.app.threads.link(msgs)
+            except Exception:
+                log.debug("untangling the chat didn't work, going without", exc_info=True)
         turns = self.to_turns(msgs, keep_opener=(mode == "dm"), names=names)
         return Context(turns, msgs, target, others, around)

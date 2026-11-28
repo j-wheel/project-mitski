@@ -95,6 +95,14 @@ RUN_TOGETHER_CHARS = 60
 RUN_TOGETHER_CHANCE = 0.5
 
 
+def _without_apostrophe(m):
+    if m.group(0).lower() in KEEP_APOSTROPHE:
+        return m.group(0)
+    # nobody types "Im": without the apostrophe it's "im" (and "IM" when shouting, which this never sees)
+    word = "i" if m.group(1) == "I" else m.group(1)
+    return word + m.group(2)
+
+
 class Style:
     def __init__(self, cfg):
         self.slang = max(0.0, min(1.0, cfg.SLANG))
@@ -197,11 +205,7 @@ class Style:
             if picks[key]:
                 text = re.sub(r"(?<![\w'])(?:" + pattern + r")(?![\w'])", picks[key], text, flags=re.I)
         if drop_apostrophes:
-            text = re.sub(
-                r"\b(\w+)'(m|s|t|re|ve|ll|d)\b",
-                lambda m: m.group(0) if m.group(0).lower() in KEEP_APOSTROPHE else m.group(1) + m.group(2),
-                text,
-            )
+            text = re.sub(r"\b(\w+)'(m|s|t|re|ve|ll|d)\b", _without_apostrophe, text)
         text = re.sub(r"(?<![.])\.$", "", text.strip())
         text = re.sub(r"\x00(\d+)\x00", lambda m: keep[int(m.group(1))], text)
         return re.sub(r"[ \t]+", " ", text).strip()

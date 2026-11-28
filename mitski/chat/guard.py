@@ -197,9 +197,39 @@ def gibberish(line):
     return len(text) >= 20 and len(letters) < 0.3 * len(text) and len(symbols) > 0.5 * len(text)
 
 
+# "HI HI HI" is her, "HI HI HI HI HI HI HI ..." is a loop: a word or a few repeated more than this are cut to it
+REPEAT_KEEP = 4
+REPEAT_UNIT = 3
+
+
 def calm(line):
+    broken = gibberish(line)
     line = CHAR_RUN.sub(lambda m: m.group(1) * 4, line or "")
-    return LONG_LAUGH.sub(lambda m: m.group(0)[:7], line)
+    line = LONG_LAUGH.sub(lambda m: m.group(0)[:7], line)
+    # a word loop the gibberish check sees gets the draft redone later, trimming it here would let it through
+    return line if broken else squash_repeats(line)
+
+
+def _unit(words):
+    return [w.lower().strip(",.!?") for w in words]
+
+
+def squash_repeats(line, keep=REPEAT_KEEP):
+    words = line.split(" ")
+    for size in range(1, REPEAT_UNIT + 1):
+        out, i = [], 0
+        while i < len(words):
+            unit, j, count = _unit(words[i : i + size]), i + size, 1
+            while len(unit) == size and _unit(words[j : j + size]) == unit:
+                count, j = count + 1, j + size
+            if count > keep:
+                out += words[i : i + size * keep]
+                i = j
+            else:
+                out.append(words[i])
+                i += 1
+        words = out
+    return " ".join(words)
 
 
 LONG_LAUGH = re.compile(r"\b(?:a?(?:ha){4,}h?a?|(?:ah){4,}a?h?|(?:he){4,}h?)\b", re.I)

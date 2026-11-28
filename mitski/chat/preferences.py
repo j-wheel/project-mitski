@@ -37,12 +37,18 @@ class Preferences(Component):
             "rejected": rejected,
             "chosen": chosen,
         }
+        if self.add(row):
+            log.debug("[%s] kept a %s pair (%s)", reply.tag, kind, source)
+
+    def add(self, row):
+        if not self.on:
+            return False
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
         except OSError:
             log.warning("couldn't save a preference pair", exc_info=True)
-            return
+            return False
         self.count += 1
-        log.debug("[%s] kept a %s pair (%s)", reply.tag, kind, source)
+        return True

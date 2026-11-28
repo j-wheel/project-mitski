@@ -36,6 +36,7 @@ QUIET_WORLD = {
     "REPLY_BACK_CHANCE": 1.0,
     "INNER_THOUGHTS": False,
     "DOWNTIME": False,
+    "THREAD_LINKS": False,
     "ACTIVE_MIN": 1000,
     "ACTIVE_MAX": 1000,
     "BACKGROUND_QUIET_SEC": 0,

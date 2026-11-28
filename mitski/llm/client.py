@@ -21,6 +21,8 @@ SLOW_SEC = 20.0
 SLOW_TOKENS_PER_SEC = 5.0
 CHARS_PER_TOKEN = 3.0
 CTX_MARGIN = 256
+# DRY only looks this many tokens back: her own reply and the end of the chat, not the whole prompt
+DRY_RANGE = 256
 SMALL_CTX = 12288
 SENTENCE_END = re.compile(r"[.!?…](?=\s|$)")
 
@@ -143,13 +145,21 @@ class LlamaClient(Component):
                 "presence_penalty": 0.0,
             }
         cfg = self.cfg
-        return {
+        out = {
             "temperature": cfg.TEMPERATURE,
             "top_p": cfg.TOP_P,
             "top_k": cfg.TOP_K,
             "min_p": cfg.MIN_P,
             "presence_penalty": cfg.PRESENCE_PENALTY,
         }
+        if cfg.DRY_MULTIPLIER > 0:
+            out.update(
+                dry_multiplier=cfg.DRY_MULTIPLIER,
+                dry_base=cfg.DRY_BASE,
+                dry_allowed_length=cfg.DRY_ALLOWED_LENGTH,
+                dry_penalty_last_n=DRY_RANGE,
+            )
+        return out
 
     def slot_for(self, helper, key=None):
         slots = self.info.slots
@@ -227,6 +237,7 @@ class LlamaClient(Component):
         raw=False,
         lora_scale=None,
         cache_key=None,
+        background=False,
     ):
         if self.breaker.open:
             Metrics.event("model_paused")
@@ -244,10 +255,12 @@ class LlamaClient(Component):
                 self.info.n_ctx,
                 payload["n_predict"],
             )
-        background = helper and gpu.PRIORITY.get() == gpu.BACKGROUND
+        # background: her own voice for something that can wait (practice), so real replies always go first
+        priority = gpu.BACKGROUND if background else None if helper else gpu.REPLY
+        background = background or (helper and gpu.PRIORITY.get() == gpu.BACKGROUND)
         timeout = self.cfg.LLM_TIMEOUT_SEC * (BACKGROUND_TIMEOUT if background else 1)
         start = time.monotonic()
-        async with self.app.gpu.at(None if helper else gpu.REPLY):
+        async with self.app.gpu.at(priority):
             sent = time.monotonic()
             try:
                 data = await asyncio.wait_for(self._post(payload), timeout)
@@ -256,7 +269,7 @@ class LlamaClient(Component):
                 raise ModelUnavailable(f"{type(e).__name__}: {e}" if str(e) else type(e).__name__) from e
         self.breaker.worked()
         took = time.monotonic() - sent
-        self._note_cache(data, helper)
+        self._note_cache(data, helper or priority == gpu.BACKGROUND)
         if took >= SLOW_SEC:
             self._slow(took, data, "think" if thinking else "helper" if helper else "reply")
         Metrics.llm_call("think" if thinking else "helper" if helper else "reply", time.monotonic() - start)

@@ -12,6 +12,21 @@ def test_plain_style_leaves_words_alone(make_cfg):
     assert out == ["I do not know what you mean"]
 
 
+@pytest.mark.parametrize(
+    ("line", "typed"),
+    [
+        ("I'm so tired", "im so tired"),
+        ("I've been there", "ive been there"),
+        ("don't do that", "dont do that"),
+        ("I'll do it", "I'll do it"),
+        ("IM DONE", "IM DONE"),
+    ],
+)
+def test_dropped_apostrophes_read_like_a_person(make_cfg, line, typed):
+    out = Style(make_cfg(**{**PLAIN, "NO_APOSTROPHES": 1})).reply([line], rng=random.Random(1))
+    assert out == [typed]
+
+
 def test_lowercase(make_cfg):
     out = Style(make_cfg(**{**PLAIN, "LOWERCASE": True})).reply(["Hello There"], rng=random.Random(1))
     assert out == ["hello there"]

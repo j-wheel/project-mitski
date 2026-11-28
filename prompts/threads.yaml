@@ -1,0 +1,14 @@
+# untangling a busy group chat: which earlier message each new one answers (THREAD_LINKS)
+# {name} is filled in by the code (the names each text can use are listed in its comment, or just keep the ones
+# already there). everything else is said as written, json braces too. write {{name}} to say a literal {name}.
+
+system: |-
+  You untangle a busy discord group chat where several conversations happen at once. For each line you're asked about, you say which earlier line it answers, reacts to or continues. Answer with JSON only.
+
+# fills in: {chat}, {lines}
+task: |-
+  The chat, oldest first:
+  {chat}
+
+  For each of these lines: {lines}
+  give the number of the earlier line it replies to, reacts to or carries on from, or 0 if it starts something new or you can't tell. Only link when it's clear: an answer to a question, a reaction to what someone said, a name. A line usually replies to something recent, and to someone else, not to the same person's last line.

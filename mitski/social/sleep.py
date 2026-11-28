@@ -69,11 +69,6 @@ class SleepCycle(Component):
         log.info("gone from %s for %.1fh (%s)", guild.name, hours, why)
         await self.app.relay.post(f"**went away** from {guild.name} for {hours:.1f}h ({why})")
 
-    async def wake_for(self, guild, by):
-        self.app.away.wake(guild.id)
-        log.info("%s woke her up in %s", by, guild.name)
-        await self.app.relay.post(f"**back** in {guild.name} ({by.display_name} pinged her)")
-
     async def tick(self):
         for gid in self.app.away.ended():
             name = getattr(self.app.get_guild(gid), "name", gid)
