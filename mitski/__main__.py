@@ -30,6 +30,30 @@ def supervise(argv):
         print("reloading mitski...", flush=True)
 
 
+# closing the terminal window, logging off or shutting down gives the process a few seconds: she uses them to save.
+# windows sends these as console events (elsewhere they're signals, App.run shuts down cleanly on them). ctrl+c is
+# left alone, it already shuts down cleanly
+CLOSE_EVENTS = (2, 5, 6)
+
+
+def save_on_close(app):
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        handler_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+
+        def handler(event):
+            if event in CLOSE_EVENTS:
+                app.save_from_thread()
+            return False
+
+        keep = handler_type(handler)
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(keep, True)
+        return keep
+    return None
+
+
 def run():
     import aiohttp
     import discord
@@ -52,6 +76,7 @@ def run():
         cfg.VOICE_MODE = args.voice
         logs.get("mitski").info("VOICE_MODE %s for this run (--voice)", args.voice)
     app = App(cfg)
+    keep = save_on_close(app)
     try:
         asyncio.run(app.run())
     except discord.LoginFailure:
@@ -60,6 +85,7 @@ def run():
         sys.exit(f"couldn't reach discord ({e}), check your connection")
     except KeyboardInterrupt:
         pass
+    del keep
     if app.reload_requested:
         sys.exit(RELOAD_EXIT)
 

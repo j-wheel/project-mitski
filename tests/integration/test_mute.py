@@ -134,24 +134,23 @@ async def test_she_leaves_the_vc_when_it_gets_muted(world, monkeypatch):
     assert left == ["muted"]
 
 
-async def test_amod_user_can_mute_and_unmute(world):
+async def test_amods_cant_mute(world):
     anna = world.people["anna"]
     await command(world, world.channel, world.owner, f"addp {anna.id}")
     assert saved(world, "AMOD") == [anna.id]
+    before = len(world.client.sent)
     await command(world, world.channel, anna, "mute")
-    assert world.channel.id in world.app.cfg.muted
-    await command(world, world.channel, anna, "unmute")
-    assert world.channel.id not in world.app.cfg.muted
+    assert world.channel.id not in world.app.cfg.muted and len(world.client.sent) == before
 
 
-async def test_amod_role_can_mute(world):
+async def test_an_amod_role_gets_the_amod_commands(world):
     mods = role(world)
     bob = world.people["bob"]
     bob.roles = [mods]
     out = await command(world, world.channel, world.owner, f"addp {mods.id}")
     assert "role @mods" in out[-1]
-    await command(world, world.channel, bob, "mute")
-    assert world.channel.id in world.app.cfg.muted
+    out = await command(world, world.channel, bob, "help")
+    assert out[-1].startswith("**commands**") and "`mem`" in out[-1] and "`mute`" not in out[-1]
 
 
 async def test_someone_else_cant_mute_and_gets_no_answer(world):
@@ -161,23 +160,21 @@ async def test_someone_else_cant_mute_and_gets_no_answer(world):
     assert len(world.client.sent) == before and world.prompts == []
 
 
-async def test_amods_get_nothing_but_mute_and_unmute(world):
+async def test_amods_get_nothing_but_their_own_commands(world):
     anna = world.people["anna"]
     world.app.cfg.amod.add(anna.id)
     before = len(world.client.sent)
     bob = world.people["bob"]
-    for text in ("help", "listchannels", f"addp {bob.id}", f"delp {anna.id}", "listp", f"ignoreuser {bob.id}", "stats"):
+    for text in ("listchannels", f"addp {bob.id}", f"delp {anna.id}", "listp", f"ignoreuser {bob.id}", "reload"):
         await command(world, world.channel, anna, text)
     assert len(world.client.sent) == before
     assert bob.id not in world.app.cfg.amod and anna.id in world.app.cfg.amod
     assert bob.id not in world.app.cfg.ignored
 
 
-async def test_amods_can_mute_outside_the_command_channel(world):
-    anna = world.people["anna"]
-    world.app.cfg.amod.add(anna.id)
+async def test_the_owner_can_mute_outside_the_command_channel(world):
     world.app.cfg.COMMAND_CHANNEL = 123
-    await command(world, world.channel, anna, "mute")
+    await command(world, world.channel, world.owner, "mute")
     assert world.channel.id in world.app.cfg.muted
 
 
@@ -186,8 +183,9 @@ async def test_delp_takes_it_away(world):
     await command(world, world.channel, world.owner, f"addp {anna.id}")
     await command(world, world.channel, world.owner, f"delp {anna.id}")
     assert saved(world, "AMOD") == [] and anna.id not in world.app.cfg.amod
-    await command(world, world.channel, anna, "mute")
-    assert world.channel.id not in world.app.cfg.muted
+    before = len(world.client.sent)
+    await command(world, world.channel, anna, "help")
+    assert len(world.client.sent) == before
 
 
 async def test_listp_shows_users_and_roles(world):
@@ -200,15 +198,13 @@ async def test_listp_shows_users_and_roles(world):
 
 async def test_addp_with_nothing_asks_for_an_id(world):
     out = await command(world, world.channel, world.owner, "addp")
-    assert "give me one or more ids" in out[-1]
+    assert "usage:" in out[-1]
 
 
 async def test_mute_is_only_for_server_channels(world):
-    anna = world.people["anna"]
-    dm = FakeDM(world.client, anna)
-    world.app.cfg.amod.add(anna.id)
-    out = await command(world, dm, anna, "mute")
-    assert "only works in server channels" in out[-1] and not world.app.cfg.muted
+    dm = FakeDM(world.client, world.owner)
+    out = await command(world, dm, world.owner, "mute")
+    assert "servers only" in out[-1] and not world.app.cfg.muted
 
 
 async def test_a_bot_on_the_list_cant_mute(world):

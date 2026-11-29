@@ -28,8 +28,19 @@ SECTIONS = (
                 "channel ids she's muted in: she doesn't read, talk, react or do anything there (!mute / !unmute change this live)",
             ),
             Option("LOG_CHANNEL", 0, "channel id for the relay log, 0 = off"),
+            Option(
+                "LOG_POSTS",
+                True,
+                "post what she does to LOG_CHANNEL (her replies, what she looked up, memory changes...). false = "
+                "nothing is posted there, but it stays her log channel: she still doesn't chat in it",
+            ),
             Option("COMMAND_CHANNEL", 0, "the only channel commands work in, 0 = they work anywhere, dms too"),
             Option("COMMAND_PREFIX", "!", "what commands start with (!prefix changes this live)"),
+            Option(
+                "BLACKLIST",
+                [],
+                "words and phrases she never says (!blacklist add / remove / list change this live). a reply that has one gets written again without it, and anything still left is held back. a * at the start or end matches inside longer words too",
+            ),
             Option(
                 "PERSONA",
                 "You're hanging out in a discord server with your friends. You're friendly, easygoing and a bit funny, you have your own opinions, and you're happy to talk about almost anything. You type like a real person in chat: short, casual messages, often a few quick ones in a row, and you usually don't end messages with a period. Always stay in character.",
@@ -49,6 +60,18 @@ SECTIONS = (
             Option("HER_GENDER", "", 'her gender the same way, e.g. "girl" or "guy". empty = not set'),
             Option("HER_FROM", "", 'the country she\'s from, the same way, e.g. "Portugal". empty = not set'),
             Option("HER_CITY", "", 'the city she lives in, e.g. "Lisbon". empty = not set'),
+            Option(
+                "LIFE",
+                True,
+                "her life story in config/life.yaml (made on first run): a short core that's always in her prompt, and facts about her family, pets, uni, favourites, memories and the rest that come in when they fit what's being talked about, so she answers questions about herself the same way every time",
+            ),
+            Option("LIFE_FACTS", 4, "most facts from her life story that go into one reply"),
+            Option(
+                "LIFE_CHECK",
+                True,
+                "when her reply says something about her own life, her helper model checks it against her life story "
+                "and she says it again if it doesn't fit",
+            ),
             Option("LLM_URL", "http://127.0.0.1:5111", "llama-server running qwen3.8 27b"),
             Option(
                 "PROMPT_FORMAT",
@@ -134,13 +157,13 @@ SECTIONS = (
             Option(
                 "OWNER_ID",
                 0,
-                "discord user id of the only person who can use the commands (AMOD can use mute and unmute). she "
+                "discord user id of the only person who can use the commands (AMOD gets a few look-ups). she "
                 "doesn't treat them any differently in chat. 0 = nobody can",
             ),
             Option(
                 "AMOD",
                 [],
-                "user and role ids that can use !mute and !unmute, and no other commands (!addp / !delp / !listp change this live)",
+                "user and role ids that can use the look-up commands (!mem, !feel, !mood, !stats, !models, !help) about anyone in the server they ask in, and nothing else (!addp / !delp / !listp change this live)",
             ),
         ),
     ),
@@ -378,6 +401,20 @@ SECTIONS = (
                 "how much she has to want to say something (1-5) before she joins in. 3 = chattier, 5 = only when she "
                 "can't not",
             ),
+            Option(
+                "TURN_GATE",
+                True,
+                "with a trained gate (python -m training.turn_gate, data/turn_gate.json), a quick check on every "
+                "message, learned from when the real her spoke up, decides whether her inner thoughts run at all, "
+                "instead of every THOUGHT_EVERY messages. fewer model calls, and it follows her rhythm. no gate file = "
+                "the old way",
+            ),
+            Option(
+                "TURN_GATE_THRESHOLD",
+                0.0,
+                "how sure the gate has to be before her thoughts run, 0-1. 0 = the one picked in training. higher = "
+                "she thinks about joining in less often",
+            ),
             Option("ACTIVE_MIN", 10, "in a normal-paced channel she speaks up after ACTIVE_MIN.."),
             Option("ACTIVE_MAX", 30, "..ACTIVE_MAX messages from other people"),
             Option("ACTIVE_COOLDOWN", 120, "base seconds between joining in by herself"),
@@ -588,6 +625,12 @@ SECTIONS = (
             ),
             Option("SERVER_NOTES_EVERY", 150, "messages in a server between those updates (at most one every 6 hours)"),
             Option(
+                "SERVER_STUDY_DAYS",
+                7,
+                "every this many days she looks around a whole server while she rests: rules and announcement "
+                "channels read properly, the rest only glanced at. 0 = never",
+            ),
+            Option(
                 "LOOK_UP_INTERESTS",
                 True,
                 "when someone she knows is into something she doesn't know (a band, a game, a show), she googles it "
@@ -645,6 +688,13 @@ SECTIONS = (
             ),
             Option("SEARCH_MAX_PER_HOUR", 30, "max searches per hour"),
             Option(
+                "SEARCH_READ_PAGES",
+                True,
+                "after googling she opens the top 3 results and reads the parts of the pages that fit the question "
+                "best (picked by the reranker or embeddings when they're on), not just the snippets. pages are only "
+                "ever read as text, the same careful way as READ_LINKS",
+            ),
+            Option(
                 "SKIP_LOOKUP_CHANCE",
                 0.25,
                 "chance she doesn't bother googling something she doesn't know and just says so, like anyone would. "
@@ -663,6 +713,21 @@ SECTIONS = (
             Option("WEATHER", True, "weather + time anywhere, from open-meteo.com (free, no key)"),
             Option("WEATHER_UNITS", "metric", "metric or imperial"),
             Option("YOUTUBE", True, "read titles of youtube links people send, and summarize the newest one"),
+            Option(
+                "READ_LINKS",
+                True,
+                "she opens links people send her and reads what the page is (title, description, a short summary). "
+                "careful: only normal web pages, read as text into memory, nothing is ever downloaded, saved or run. "
+                "files, downloads, ip loggers, lookalike domains, bare ips and private/local addresses are never "
+                "opened, she just knows she didn't open it. opening a link shows the site your ip, like any browser",
+            ),
+            Option("READ_LINKS_PER_HOUR", 20, "most links she opens in an hour"),
+            Option(
+                "MUSIC_INFO",
+                True,
+                "for spotify and apple music links and songs on youtube she looks up the song: lyrics (lrclib.net, "
+                "free), bpm, album and year (deezer, free), and its tags and a short blurb with LASTFM_KEY",
+            ),
             Option(
                 "YT_TRANSCRIPT_CHARS",
                 6000,
@@ -834,6 +899,24 @@ SECTIONS = (
                 True,
                 'where she can\'t embed links (no "embed links" permission) but can attach files, she uploads the gif as a file instead. false = no gifs there. without either permission she never sends gifs there',
             ),
+            Option(
+                "GIF_FAVORITES",
+                True,
+                "she has favourite gifs on her account like anyone (the star in discord's gif picker): she saves gifs "
+                "she enjoys and picks from them when she sends one. works without a GIPHY_KEY too",
+            ),
+            Option(
+                "GIF_FAVORITE_SHARE",
+                0.7,
+                "when she sends a gif, chance she looks through her favourites first (she only uses one if it fits)",
+            ),
+            Option(
+                "GIF_SAVE_CHANCE",
+                0.25,
+                "when someone posts a gif she laughs at or reacts to with a laugh or love emoji, chance she saves it",
+            ),
+            Option("GIF_SAVES_PER_DAY", 3, "most gifs she saves in a day"),
+            Option("GIF_FAVORITES_MAX", 100, "she stops saving new ones once she has this many favourites"),
         ),
     ),
     Section(
@@ -967,6 +1050,7 @@ SECRETS = (
     Option("SEARCH_KEY", "", "api key for brave / google search"),
     Option("SEARCH_CX", "", "google programmable search engine id"),
     Option("YOUTUBE_KEY", "", "optional youtube data api key"),
+    Option("LASTFM_KEY", "", "free key from last.fm/api/account/create, adds tags and a blurb to MUSIC_INFO"),
     Option("NOTES_KEY", "", "api key for NOTES_URL, only for cloud apis"),
     Option("VISION_KEY", "", "api key for VISION_URL, only for cloud apis"),
     Option("MEMORY_EMBED_KEY", "", "api key for MEMORY_EMBED_URL, only for cloud apis"),

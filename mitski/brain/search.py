@@ -5,11 +5,14 @@ import time
 from collections import deque
 
 from mitski.chat.messages import clean, short_name
-from mitski.core import logs
+from mitski.core import logs, pages
 from mitski.core.collections import BoundedDict, window_count
 from mitski.core.component import Component
+from mitski.core.safefetch import get_all
 from mitski.core.text import cut
 from mitski.core.texts import say
+from mitski.llm import gpu
+from mitski.memory.embeddings import cosine
 
 try:
     from ddgs import DDGS
@@ -40,6 +43,12 @@ SEARCH_ANSWER = {
     "additionalProperties": False,
 }
 CACHE_SEC = 600
+PAGES_READ = 3
+PASSAGES_PER_PAGE = 40
+PASSAGES = 4
+PASSAGE_CHARS = 500
+PAGES_CHARS = 2200
+PAGES_WAIT_SEC = 5
 
 
 def strip_html(text):
@@ -52,6 +61,7 @@ class WebSearch(Component):
         self.times = deque()
         self.cache = BoundedDict(300)
         self.lookups = BoundedDict(500)
+        self.urls = BoundedDict(300)
         self.provider = self._pick_provider()
 
     @property
@@ -89,10 +99,47 @@ class WebSearch(Component):
         except Exception:
             log.warning("%s search for %r failed", self.provider, query, exc_info=True)
             return ""
-        rows = [f"- {cut(strip_html(t), 90)}: {cut(strip_html(s), 220)}" for t, s in results if t or s]
+        rows = [f"- {cut(strip_html(t), 90)}: {cut(strip_html(s), 220)}" for t, s, _u in results if t or s]
         text = "\n".join(rows[:5])
         self.cache[key] = (now, text)
+        self.urls[key] = [u for _t, _s, u in results if u][:5]
         return text
+
+    # the top results opened and read (safely, see core/safefetch.py), and the passages that fit the question best
+    async def read_pages(self, query):
+        urls = self.urls.get(query.lower()) or []
+        if not (self.cfg.SEARCH_READ_PAGES and urls):
+            return ""
+        chunks, sites = [], []
+        for got in await get_all(self.app.fetcher, urls, PAGES_READ, PAGES_WAIT_SEC):
+            if got is None:
+                continue
+            page = await asyncio.to_thread(pages.read, got)
+            for p in pages.passages(page.text)[:PASSAGES_PER_PAGE]:
+                chunks.append(p)
+                sites.append(page.site)
+        if not chunks:
+            return ""
+        order = await self._rank(query, chunks)
+        picked, size = [], 0
+        for i in order[:PASSAGES]:
+            line = f"- ({sites[i]}) {cut(chunks[i], PASSAGE_CHARS)}"
+            size += len(line)
+            if size > PAGES_CHARS:
+                break
+            picked.append(line)
+        return "\n".join(picked)
+
+    async def _rank(self, query, chunks):
+        memory = self.memory
+        ranked = await memory.rerank.rank(query, chunks, top_n=PASSAGES) if memory.rerank.active else None
+        if ranked:
+            return [i for i, _score in ranked]
+        q = await memory.embed.query(query) if memory.embed.active else None
+        vs = await memory.embed.vectors(chunks) if q is not None else None
+        if vs:
+            return sorted(range(len(chunks)), key=lambda i: -cosine(q, vs[i]))
+        return [i for i, _score in pages.keyword_rank(query, chunks)]
 
     async def _fetch(self, query):
         if self.provider == "ddg":
@@ -102,20 +149,20 @@ class WebSearch(Component):
             async with self.app.http.get(f"{self.searxng_url}/search", params=params) as r:
                 r.raise_for_status()
                 rows = (await r.json()).get("results") or []
-            return [(r.get("title", ""), r.get("content", "")) for r in rows[:5]]
+            return [(r.get("title", ""), r.get("content", ""), r.get("url", "")) for r in rows[:5]]
         if self.provider == "brave":
             headers = {"X-Subscription-Token": self.cfg.SEARCH_KEY, "Accept": "application/json"}
             url = "https://api.search.brave.com/res/v1/web/search"
             async with self.app.http.get(url, params={"q": query, "count": 5}, headers=headers) as r:
                 r.raise_for_status()
                 rows = ((await r.json()).get("web") or {}).get("results") or []
-            return [(r.get("title", ""), r.get("description", "")) for r in rows[:5]]
+            return [(r.get("title", ""), r.get("description", ""), r.get("url", "")) for r in rows[:5]]
         if self.provider == "google":
             params = {"key": self.cfg.SEARCH_KEY, "cx": self.cfg.SEARCH_CX, "q": query, "num": 5}
             async with self.app.http.get("https://www.googleapis.com/customsearch/v1", params=params) as r:
                 r.raise_for_status()
                 rows = (await r.json()).get("items") or []
-            return [(r.get("title", ""), r.get("snippet", "")) for r in rows[:5]]
+            return [(r.get("title", ""), r.get("snippet", ""), r.get("link", "")) for r in rows[:5]]
         return []
 
     async def images(self, query, n=40):
@@ -204,16 +251,21 @@ class WebSearch(Component):
                 failure = e
                 continue
             if rows:
-                return [(r.get("title", ""), r.get("body", "")) for r in rows]
+                return [(r.get("title", ""), r.get("body", ""), r.get("href", "")) for r in rows]
         if failure is not None:
             log.warning("ddg search failed: %r", failure)
         return []
 
+    @gpu.as_job("search")
     async def answer(self, query, said, name):
         found = await self.search(query)
         log.info("%r -> %d results", query, len(found.splitlines()))
         if not found:
             return ""
+        read = await self.read_pages(query)
+        if read:
+            log.info("%r: read %d passages from the pages", query, len(read.splitlines()))
+            found += "\n\n" + say("search.from_the_pages") + "\n" + read
         today = self.app.clock.now().strftime("%A %Y-%m-%d")
         her = short_name(self.me)
         summary = await self.app.helper.ask_json(
@@ -223,8 +275,11 @@ class WebSearch(Component):
             320,
         )
         answer = cut(str((summary or {}).get("answer") or "").strip(), 400)
-        await self.app.relay.post(
-            f"**googled** `{query}`\n**answer:** {answer or '(nothing clear)'}\n-# {cut(found, 1200)}"
+        self.app.tasks.spawn(
+            self.app.relay.post(
+                f"**googled** `{query}`\n**answer:** {answer or '(nothing clear)'}\n-# {cut(found, 1200)}"
+            ),
+            name="relay-search",
         )
         if summary and summary.get("found") and answer:
             return say("search.found", query=query, answer=answer)
@@ -242,6 +297,7 @@ class WebSearch(Component):
         self.lookups[target.id] = result
         return result
 
+    @gpu.as_job("search")
     async def _decide_and_answer(self, target, msgs, text):
         her = short_name(self.me)
         name = self.messages.call(target.author)

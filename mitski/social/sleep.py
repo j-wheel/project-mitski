@@ -7,6 +7,7 @@ from mitski.core import logs
 from mitski.core.clock import time_phrase
 from mitski.core.component import Component
 from mitski.core.texts import say
+from mitski.llm import gpu
 
 log = logs.get("sleep")
 
@@ -24,6 +25,7 @@ class SleepCycle(Component):
             return True
         return any(self.state.channel_busy(c) for c in ids)
 
+    @gpu.as_job("goodbye")
     async def say_bye(self, guild):
         last = self.state.her_spoke.get(guild.id)
         if not last or time.time() - last[1] > BYE_WINDOW or random.random() >= self.app.away.bye_chance:

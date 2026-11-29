@@ -197,7 +197,6 @@ def gibberish(line):
     return len(text) >= 20 and len(letters) < 0.3 * len(text) and len(symbols) > 0.5 * len(text)
 
 
-# "HI HI HI" is her, "HI HI HI HI HI HI HI ..." is a loop: a word or a few repeated more than this are cut to it
 REPEAT_KEEP = 4
 REPEAT_UNIT = 3
 
@@ -206,7 +205,6 @@ def calm(line):
     broken = gibberish(line)
     line = CHAR_RUN.sub(lambda m: m.group(1) * 4, line or "")
     line = LONG_LAUGH.sub(lambda m: m.group(0)[:7], line)
-    # a word loop the gibberish check sees gets the draft redone later, trimming it here would let it through
     return line if broken else squash_repeats(line)
 
 

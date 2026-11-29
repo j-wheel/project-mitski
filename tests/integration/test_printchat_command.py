@@ -115,7 +115,7 @@ async def test_someone_she_has_no_dm_with(world, monkeypatch):
     _anna_dm, owner_dm, _ = setup(world, monkeypatch)
     await command(world, owner_dm, "pc nobody")
     assert not files_in(world, owner_dm)
-    assert any("doesn't have a dm with" in m.content for m in world.client.sent)
+    assert any("no dm with" in m.content for m in world.client.sent)
 
 
 async def test_too_big_even_without_pictures_is_saved_instead(world, monkeypatch):

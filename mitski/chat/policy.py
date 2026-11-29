@@ -4,6 +4,7 @@ from mitski.core import logs
 from mitski.core.component import Component
 from mitski.core.storage import JsonFile
 from mitski.core.texts import wording
+from mitski.llm import gpu
 
 log = logs.get("policy")
 
@@ -180,6 +181,7 @@ class ContentPolicy(Component):
             return min((rating, "pg-13"), key=lambda r: GIF_RATINGS.index(r) if r in GIF_RATINGS else 2)
         return rating
 
+    @gpu.as_job("safety check")
     async def judged_unsafe(self, lines, channel):
         if self.mode(channel) != SAFE or not self.cfg.SAFETY_REVIEW or not lines:
             return False

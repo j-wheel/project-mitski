@@ -9,25 +9,47 @@ system: |-
 
 # fills in: {her}, {chat}, {earlier}, {mood}
 task: |-
-  The chat, oldest first ("you" is {her}):
+  The chat, oldest first ("you" is {her}, the newest message is marked {newest}):
   {chat}
 
   {earlier}How {her} feels right now: {mood}
 
+  First work out where {her} stands right now:
+  role: "named" if the newest message talks to her by name, "involved" if she's part of this conversation and a reply from her is expected even without her name, "bystander" if the others are talking among themselves, "mentioned" if they talk about her but not to her.
+  reason: one short sentence on why, from what's actually said.
   thought: what goes through {her}'s head about what's being said right now, one short sentence in her own words: a reaction, an opinion, something she knows or remembers, a joke, a question she has.
   target: the number of the message the thought is about, 0 if it's about the chat in general.
   motivation: how much she wants to say it out loud, 1 to 5.
   1 = nothing to add, or it isn't her conversation (people talking to each other about their own stuff, something between them).
   2 = mildly interesting, but she'd just keep reading.
   3 = she has a thought, but it can wait, or someone else will say it.
-  4 = she clearly has something to add: it's something she's into or knows about, someone asked the whole chat, her name or her stuff came up, or it's genuinely funny.
-  5 = she can't not say something: she was talked about, someone's wrong about something she cares about, big news, or someone needs her.
-  Be honest and strict, most of the time it's 1 to 3. Go lower if she said something in the last few messages, if the people are clearly talking to each other, or if the thought just repeats what someone already said.
+  4 = she clearly has something to add: it's something she's into or knows about, someone asked the whole chat, her stuff came up, or it's genuinely funny.
+  5 = she can't not say something: someone needs her, someone's wrong about something she cares about, or big news.
+  Be honest and strict, most of the time it's 1 to 3. A bystander usually just keeps reading. Being talked about isn't being talked to: she only reacts if a real person would (teased, something wrong about her). If the newest message is clearly unfinished, she waits for the rest. Go lower if she said something in the last few messages, if the people are clearly talking to each other, or if the thought just repeats what someone already said.
 
 # fills in: {thoughts}
 earlier: "Things she thought earlier but didn't say: {thoughts}"
 
 # how her own messages are labelled
 you: "you"
+
+# the mark on the newest message in the chat
+newest: "[NEWEST]"
+
+# her turn-taking lora (training/train_turns.py): the same text is used to train it and to ask it, so changing
+# these means training it again. the answer is one word, turn_speak or turn_quiet
+turn_system: >-
+  You decide whether you should speak up in a discord group chat right now or keep reading, the way a real person
+  in the chat would. You're not always part of the conversation. Answer with one word: speak or quiet.
+
+# fills in: {chat}
+turn_task: |-
+  The chat, oldest first ("you" is you, "them" is anyone else, the newest message is last):
+  {chat}
+
+  Speak now or stay quiet?
+
+turn_speak: "speak"
+turn_quiet: "quiet"
 
 mood_normal: "normal, nothing special"

@@ -3,6 +3,7 @@ import time
 
 from mitski.core import logs
 from mitski.core.component import Component
+from mitski.core.storage import JsonFile
 from mitski.social.routine import ASLEEP
 
 log = logs.get("downtime")
@@ -18,6 +19,11 @@ class Downtime(Component):
         self.overdue = 0
         self.working = ""
         self.started = time.monotonic()
+        # what's still to do, kept in data/pending.json so closing her doesn't lose it: the saved-up jobs (each with
+        # a spec that can make it again) and where the people with unwritten notes last talked
+        self.specs = {}
+        self.file = JsonFile(app.cfg.paths.data_file("pending.json"))
+        self.restored = ""
 
     @property
     def on(self):
@@ -35,13 +41,91 @@ class Downtime(Component):
             return "idle"
         return ""
 
-    def later(self, key, make, what):
+    def later(self, key, make, what, spec=None):
         if not self.on:
             self.app.tasks.spawn(make(), name=key)
             return
         if key not in self.waiting:
             self.waiting[key] = (time.time(), make, what)
+            if spec:
+                self.specs[key] = spec
+                self.persist()
             log.debug("saved for later: %s", what)
+
+    def take(self, key):
+        job = self.waiting.pop(key)
+        if self.specs.pop(key, None) is not None:
+            self.persist()
+        return job
+
+    def persist(self):
+        jobs = {
+            key: {"since": self.waiting[key][0], "what": self.waiting[key][2], "spec": spec}
+            for key, spec in self.specs.items()
+            if key in self.waiting
+        }
+        memory = self.memory
+        notes = {
+            str(uid): channel.id
+            for uid, channel in list(memory.last_channel.items())
+            if channel is not None
+            and (d := memory.people.get(str(uid))) is not None
+            and d.get("since_notes", 0) + d.get("heard", 0) >= 1
+        }
+        try:
+            self.file.save({"jobs": jobs, "notes": notes})
+        except OSError:
+            log.warning("couldn't save what's still to do", exc_info=True)
+
+    # after a restart: the jobs she hadn't got to yet, and the notes she still owed people
+    def restore(self):
+        data = self.file.load()
+        jobs, notes = 0, 0
+        for key, row in (data.get("jobs") or {}).items():
+            spec = row.get("spec") or {}
+            make = self._remake(spec)
+            if make is None or key in self.waiting:
+                continue
+            self.waiting[key] = (float(row.get("since") or time.time()), make, str(row.get("what") or key))
+            self.specs[key] = spec
+            jobs += 1
+        memory = self.memory
+        for uid, channel_id in (data.get("notes") or {}).items():
+            channel = self.app.get_channel(int(channel_id))
+            guild = getattr(channel, "guild", None)
+            user = self.app.get_user(int(uid)) or (guild.get_member(int(uid)) if guild is not None else None)
+            if channel is None or user is None or str(uid) not in memory.people:
+                continue
+            memory.last_channel[user.id], memory.last_user[user.id] = channel, user
+            memory.maybe_update(user, channel)
+            notes += 1
+        if jobs or notes:
+            self.restored = f"picked up {jobs} unfinished jobs and {notes} people's unwritten notes from last time"
+            log.info("%s", self.restored)
+        self.persist()
+
+    def _remake(self, spec):
+        app, kind = self.app, spec.get("kind")
+        if kind == "reflect":
+            uid = int(spec["uid"])
+            return lambda: app.memory.reflect_now(uid)
+        if kind == "look-up":
+            topic, name = str(spec["topic"]), str(spec.get("name") or "")
+            app.knowledge.pending.add(spec.get("key") or topic)
+            return lambda: app.knowledge.learn(topic, name)
+        guild = app.get_guild(int(spec.get("guild") or 0))
+        if guild is None:
+            return None
+        if kind == "server-study":
+            app.servers.studying.add(guild.id)
+            return lambda: app.servers.study(guild)
+        if kind == "server-notes":
+            channel = app.get_channel(int(spec.get("channel") or 0))
+            if channel is None:
+                return None
+            app.servers.running.add(guild.id)
+            return lambda: app.servers.update(guild, channel)
+        return None
 
     def _next(self):
         if not self.waiting:
@@ -53,13 +137,14 @@ class Downtime(Component):
         return (key, why) if why else (None, "")
 
     async def tick(self):
-        if self.working:
+        maintenance = getattr(self.app, "maintenance", None)
+        if self.working or (maintenance is not None and maintenance.running):
             return
         key, why = self._next()
         if key is None:
             await self._spare_time()
             return
-        since, make, what = self.waiting.pop(key)
+        since, make, what = self.take(key)
         self.working = what
         self.overdue += why == "waited too long"
         log.info("%s (%s, waited %d min)", what, why, (time.time() - since) // 60)
@@ -98,4 +183,5 @@ class Downtime(Component):
         state = f"resting ({why})" if why else "busy"
         doing = f", doing: {self.working}" if self.working else ""
         late = f", {self.overdue} ran anyway after {self.cfg.DOWNTIME_MAX_WAIT_H}h" if self.overdue else ""
-        return f"downtime: {state}, {len(self.waiting)} jobs waiting, {self.done} done{late}{doing}"
+        back = f" · {self.restored}" if self.restored else ""
+        return f"downtime: {state}, {len(self.waiting)} jobs waiting, {self.done} done{late}{doing}{back}"

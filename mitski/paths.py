@@ -17,6 +17,11 @@ PLACES = (
     ("llm_model", "models/RVN-Q4_K_M-multilingual.gguf", "her model"),
     ("llm_mmproj", "models/mmproj-F16.gguf", "its vision projector, so she can see images"),
     ("llm_lora", "out_mitski2/mitski-lora-f16.gguf", "her lora, left out of the launch if the file isn't there"),
+    (
+        "llm_turns_lora",
+        "out_mitski2/mitski-turns-lora-f16.gguf",
+        "her turn-taking lora (training/train_turns.py), loaded next to llm_lora and only used to decide when to join in",
+    ),
     ("embed_model", "models/Qwen3-Embedding-0.6B-Q8_0.gguf", "embedding model for memory search"),
     ("rerank_model", "models/qwen3-reranker-0.6b-q8_0.gguf", "reranker for what she remembers (RERANK_URL)"),
     ("her voice (tools/voice_server.py)", None),

@@ -1,15 +1,36 @@
 import asyncio
 import contextvars
+import functools
 import heapq
 import itertools
 import time
 
 REPLY, HELPER, BACKGROUND = 0, 1, 2
 PRIORITY = contextvars.ContextVar("gpu_priority", default=HELPER)
+# what a model call is for (notes, thoughts, planner...), so !stats can say what the gpu is busy with
+JOB = contextvars.ContextVar("gpu_job", default="")
+# set while maintenance runs on purpose (!maintenance): its background work doesn't wait for a quiet gpu
+FORCED = contextvars.ContextVar("gpu_forced", default=False)
 
 
 def background():
-    PRIORITY.set(BACKGROUND)
+    if not FORCED.get():
+        PRIORITY.set(BACKGROUND)
+
+
+def as_job(name):
+    def wrap(fn):
+        @functools.wraps(fn)
+        async def run(*args, **kwargs):
+            token = JOB.set(name)
+            try:
+                return await fn(*args, **kwargs)
+            finally:
+                JOB.reset(token)
+
+        return run
+
+    return wrap
 
 
 class GpuLock:
@@ -21,6 +42,7 @@ class GpuLock:
         self._holder = HELPER
         self._queue = []
         self._order = itertools.count()
+        self.holder_job = ""
 
     def locked(self):
         return self._busy

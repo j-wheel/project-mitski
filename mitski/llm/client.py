@@ -1,4 +1,5 @@
 import asyncio
+import math
 import os
 import re
 import time
@@ -7,6 +8,7 @@ from dataclasses import dataclass, field
 
 import aiohttp
 
+from mitski.chat.gate import turn_answers
 from mitski.core import logs
 from mitski.core.component import Component
 from mitski.core.metrics import Metrics
@@ -87,8 +89,83 @@ class Breaker:
 class ServerInfo:
     slots: int = 1
     lora: list = field(default_factory=list)
+    turns: list = field(default_factory=list)
+    turn_tokens: tuple = ()
     checked: bool = False
     n_ctx: int = 0
+
+
+def is_turns_lora(path):
+    return "turns" in os.path.basename(str(path or "")).lower()
+
+
+# how likely the one token the turn lora wrote was "speak" rather than "quiet", from llama-server's n_probs
+def speak_share(data, tokens):
+    probs = (data or {}).get("completion_probabilities") or []
+    if not probs or len(tokens) != 2:
+        return None
+    first = probs[0]
+    seen = {}
+    for p in [first, *(first.get("top_logprobs") or first.get("top_probs") or [])]:
+        if "id" in p and ("logprob" in p or "prob" in p):
+            seen[p["id"]] = math.exp(p["logprob"]) if "logprob" in p else p["prob"]
+    # older llama-server builds give the tokens as text with "probs" instead of ids
+    for p in first.get("probs") or []:
+        word = str(p.get("tok_str", "")).strip().lower()
+        for tid, label in tokens:
+            if word and label.startswith(word):
+                seen.setdefault(tid, float(p.get("prob") or 0))
+    speak, quiet = (seen.get(tid, 0.0) for tid, _label in tokens)
+    return speak / (speak + quiet) if speak + quiet > 0 else None
+
+
+TURN_PROBS = 10
+WAITED_SEC = 1.0
+JOBS_SHOWN = 8
+
+
+class GpuUse:
+    def __init__(self):
+        self.started = time.monotonic()
+        self.jobs = {}
+        self.behind = {}
+
+    def add(self, job, wait, run, data, background=False, behind=""):
+        t = (data.get("timings") or {}) if isinstance(data, dict) else {}
+        j = self.jobs.setdefault(
+            job, {"calls": 0, "wait": 0.0, "max_wait": 0.0, "run": 0.0, "new": 0, "out": 0, "background": background}
+        )
+        j["calls"] += 1
+        j["wait"] += wait
+        j["max_wait"] = max(j["max_wait"], wait)
+        j["run"] += run
+        j["new"] += int(t.get("prompt_n") or 0)
+        j["out"] += int(t.get("predicted_n") or 0)
+        if behind and wait >= WAITED_SEC and not background:
+            b = self.behind.setdefault(behind, [0, 0.0])
+            b[0] += 1
+            b[1] += wait
+
+    def report(self):
+        if not self.jobs:
+            return ["gpu: no model calls yet"]
+        up = max(1.0, time.monotonic() - self.started)
+        busy = sum(j["run"] for j in self.jobs.values())
+        lines = [f"gpu: busy {busy / up:.0%} of the time since start. by job, most gpu time first:"]
+        for name, j in sorted(self.jobs.items(), key=lambda kv: -kv[1]["run"])[:JOBS_SHOWN]:
+            n = j["calls"]
+            note = " (waits for a quiet gpu on purpose)" if j["background"] else ""
+            lines.append(
+                f"  {name}: {n} calls · waited {j['wait'] / n:.1f}s avg, {j['max_wait']:.0f}s max{note} · ran "
+                f"{j['run'] / n:.1f}s avg · {j['new'] // n} new tokens in, {j['out'] // n} out"
+            )
+        if self.behind:
+            stuck = sorted(self.behind.items(), key=lambda kv: -kv[1][1])
+            lines.append(
+                "calls that had to wait were stuck behind: "
+                + ", ".join(f"{name} {n}× ({total / n:.0f}s each)" for name, (n, total) in stuck[:JOBS_SHOWN])
+            )
+        return lines
 
 
 class LlamaClient(Component):
@@ -100,6 +177,7 @@ class LlamaClient(Component):
         self.breaker = Breaker(self.cfg.LLM_PAUSE_AFTER, self.cfg.LLM_PAUSE_SEC)
         self.slot_of = OrderedDict()
         self.cache_stats = {"calls": 0, "prompt": 0, "cached": 0}
+        self.gpu_use = GpuUse()
 
     @property
     def qwen(self):
@@ -204,7 +282,19 @@ class LlamaClient(Component):
             self.cache_stats["cached"] += cached
         log.debug("%s prompt: %d new tokens, %d from cache", "helper" if helper else "reply", new, cached)
 
-    def _payload(self, prompt, temperature, n_predict, json_schema, helper, stop, thinking, lora_scale, cache_key=None):
+    def _payload(
+        self,
+        prompt,
+        temperature,
+        n_predict,
+        json_schema,
+        helper,
+        stop,
+        thinking,
+        lora_scale,
+        cache_key=None,
+        turns=False,
+    ):
         payload = {
             "prompt": prompt,
             "n_predict": n_predict or self.cfg.MAX_TOKENS,
@@ -215,9 +305,12 @@ class LlamaClient(Component):
         }
         if temperature is not None:
             payload["temperature"] = temperature
-        if self.info.lora:
-            scale = 0.0 if helper else (self.cfg.LORA_SCALE if lora_scale is None else lora_scale)
-            payload["lora"] = [{"id": i, "scale": scale} for i in self.info.lora]
+        if self.info.lora or self.info.turns:
+            # her style lora only for her own words, the turn lora only for deciding when to join in
+            scale = 0.0 if helper or turns else (self.cfg.LORA_SCALE if lora_scale is None else lora_scale)
+            payload["lora"] = [{"id": i, "scale": scale} for i in self.info.lora] + [
+                {"id": i, "scale": 1.0 if turns else 0.0} for i in self.info.turns
+            ]
         slot = self.slot_for(helper, cache_key)
         if slot is not None:
             payload["id_slot"] = slot
@@ -238,13 +331,17 @@ class LlamaClient(Component):
         lora_scale=None,
         cache_key=None,
         background=False,
+        turns=False,
+        probs=0,
     ):
         if self.breaker.open:
             Metrics.event("model_paused")
             raise ModelUnavailable(f"llama-server at {self.url} failed {self.breaker.failures} times in a row")
         payload = self._payload(
-            prompt, temperature, n_predict, json_schema, helper, stop, thinking, lora_scale, cache_key
+            prompt, temperature, n_predict, json_schema, helper, stop, thinking, lora_scale, cache_key, turns
         )
+        if probs:
+            payload["n_probs"] = probs
         room = self.room(payload["n_predict"])
         if room is not None and tokens_guess(prompt) > room:
             log.warning(
@@ -259,16 +356,23 @@ class LlamaClient(Component):
         priority = gpu.BACKGROUND if background else None if helper else gpu.REPLY
         background = background or (helper and gpu.PRIORITY.get() == gpu.BACKGROUND)
         timeout = self.cfg.LLM_TIMEOUT_SEC * (BACKGROUND_TIMEOUT if background else 1)
+        job = gpu.JOB.get() or ("helper" if helper else "reply")
+        lock = self.app.gpu
+        behind = lock.holder_job if lock.locked() else ""
         start = time.monotonic()
-        async with self.app.gpu.at(priority):
+        async with lock.at(priority):
             sent = time.monotonic()
+            lock.holder_job = job
             try:
                 data = await asyncio.wait_for(self._post(payload), timeout)
             except (aiohttp.ClientError, TimeoutError) as e:
                 self._failed(e, background, time.monotonic() - sent, tokens_guess(prompt))
                 raise ModelUnavailable(f"{type(e).__name__}: {e}" if str(e) else type(e).__name__) from e
+            finally:
+                lock.holder_job = ""
         self.breaker.worked()
         took = time.monotonic() - sent
+        self.gpu_use.add(job, sent - start, took, data, background, behind)
         self._note_cache(data, helper or priority == gpu.BACKGROUND)
         if took >= SLOW_SEC:
             self._slow(took, data, "think" if thinking else "helper" if helper else "reply")
@@ -320,7 +424,7 @@ class LlamaClient(Component):
             body = (await r.text())[:300] if r.status == 400 else ""
             if body and ("lora" in payload or "id_slot" in payload) and REFUSED.search(body):
                 log.warning("llama-server refused the lora/slot settings (%s), going without them", body.strip())
-                self.info.lora, self.info.slots = [], 1
+                self.info.lora, self.info.turns, self.info.slots = [], [], 1
                 payload.pop("lora", None)
                 payload.pop("id_slot", None)
                 return await self._post(payload)
@@ -331,6 +435,23 @@ class LlamaClient(Component):
 
     async def helper(self, prompt, temperature=None, n_predict=None, json_schema=None):
         return await self.generate(prompt, temperature, n_predict, json_schema, helper=True)
+
+    @property
+    def has_turns_lora(self):
+        return bool(self.info.turns and self.info.turn_tokens)
+
+    async def turn_chance(self, prompt):
+        if not self.has_turns_lora:
+            return None
+        data = await self.generate(prompt, 0.0, 1, helper=True, raw=True, turns=True, probs=TURN_PROBS)
+        return speak_share(data, self.info.turn_tokens)
+
+    async def _first_token(self, word):
+        async with self.app.http.post(
+            f"{self.url}/tokenize", json={"content": word}, timeout=aiohttp.ClientTimeout(total=5)
+        ) as r:
+            tokens = (await r.json(content_type=None)).get("tokens") or [] if r.status == 200 else []
+        return int(tokens[0]) if tokens else None
 
     async def think(self, prompt, budget=800, chunk=160):
         thought, used = "", 0
@@ -374,12 +495,15 @@ class LlamaClient(Component):
             adapters = await self._get_json("/lora-adapters") or []
         except (aiohttp.ClientError, TimeoutError):
             adapters = []
-        self.info.lora = (
-            [int(a["id"]) for a in adapters if isinstance(a, dict) and "id" in a] if self.cfg.LORA_SCALE > 0 else []
-        )
+        adapters = [a for a in adapters if isinstance(a, dict) and "id" in a]
+        style = [a for a in adapters if not is_turns_lora(a.get("path"))]
+        self.info.lora = [int(a["id"]) for a in style] if self.cfg.LORA_SCALE > 0 else []
+        self.info.turns = [int(a["id"]) for a in adapters if is_turns_lora(a.get("path"))]
+        if self.info.turns:
+            await self._turn_tokens()
         self.app.vision.extra = self.vision_extra()
         self.info.checked = True
-        names = ", ".join(lora_label(str(a.get("path", "?"))) for a in adapters if isinstance(a, dict))
+        names = ", ".join(lora_label(str(a.get("path", "?"))) for a in style)
         log.info(
             "%s format, %d slot(s)%s | %s",
             self.fmt.name,
@@ -390,8 +514,21 @@ class LlamaClient(Component):
             else "no separate lora (merged model): helper jobs use her model too",
         )
 
+    async def _turn_tokens(self):
+        try:
+            ids = [await self._first_token(word) for word in turn_answers()]
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            ids = [None, None]
+        if None in ids or ids[0] == ids[1]:
+            log.warning("the turn lora is loaded but its answer words can't be told apart by token, not using it")
+            self.info.turn_tokens = ()
+            return
+        self.info.turn_tokens = tuple(zip(ids, turn_answers(), strict=True))
+        log.info("turn lora loaded: it decides when she joins in (answers %s)", " / ".join(turn_answers()))
+
     def vision_extra(self):
-        extra = {"lora": [{"id": i, "scale": 0.0} for i in self.info.lora]} if self.info.lora else {}
+        every = self.info.lora + self.info.turns
+        extra = {"lora": [{"id": i, "scale": 0.0} for i in every]} if every else {}
         if self.info.slots >= 2:
             extra["id_slot"] = self.slot_for(helper=True)
         if self.qwen:

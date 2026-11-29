@@ -38,6 +38,13 @@ class Knowledge(Component):
 
     def load(self):
         self.data = self.file.load()
+        found = self.memory.machinery
+        gone = [k for k, v in self.data.items() if found.found(k) or (isinstance(v, dict) and found.hits(v))]
+        for k in gone:
+            self.data.pop(k)
+        if gone:
+            log.info("forgot %d look-ups about ai and how she's made: %s", len(gone), ", ".join(gone[:10]))
+            self.file.save(self.data)
 
     @property
     def on(self):
@@ -48,7 +55,7 @@ class Knowledge(Component):
             return
         for topic in topics[:2]:
             key = topic_key(topic)
-            if len(key) < 3 or key in self.pending:
+            if len(key) < 3 or key in self.pending or self.memory.machinery.found(str(topic)):
                 continue
             known = self.data.get(key)
             if known and (known.get("what") or time.time() - known.get("t", 0) < RETRY_DAYS * 86400):
@@ -62,8 +69,10 @@ class Knowledge(Component):
                 f"look-up-{key[:20]}",
                 lambda t=topic: self.learn(t, name),
                 f"looking up {topic} (for {name or 'someone'})",
+                {"kind": "look-up", "topic": topic, "name": name or "", "key": key},
             )
 
+    @gpu.as_job("look-up")
     async def learn(self, topic, name=""):
         key = topic_key(topic)
         try:

@@ -33,6 +33,23 @@ async def test_addchannel_takes_effect_live_and_is_saved(world):
     assert world.app.messages.allowed_channel(new)
 
 
+async def test_addchannel_takes_many_ids_at_once(world):
+    admin = log_channel(world)
+    news = [FakeChannel(world.client, world.guild, name) for name in ("memes", "art", "music")]
+    out = await command(world, admin, "!ac " + ", ".join(str(c.id) for c in news[:2]) + f"\n{news[2].id}")
+    for c in news:
+        assert f"+ #{c.name} `{c.id}`" in out and c.id in world.app.cfg.channels
+    assert saved(world, "CHANNELS") == [c.id for c in news]
+
+
+async def test_numbers_too_short_to_be_ids_are_named(world):
+    admin = log_channel(world)
+    new = FakeChannel(world.client, world.guild, "memes")
+    out = await command(world, admin, f"!ac 1231 {new.id} 5214")
+    assert f"+ #memes `{new.id}`" in out
+    assert "skipped `1231`, `5214` (not discord ids)" in out
+
+
 async def test_delchannel_forgets_pending_replies(world):
     admin = log_channel(world)
     world.app.cfg.save_list("CHANNELS", [world.channel.id])
@@ -46,7 +63,7 @@ async def test_delchannel_forgets_pending_replies(world):
 async def test_owner_cannot_be_ignored(world):
     admin = log_channel(world)
     out = await command(world, admin, f"!ignoreuser {world.owner.id}")
-    assert "that's her owner" in out
+    assert "can't ignore the owner" in out
     assert world.owner.id not in world.app.cfg.ignored
 
 
@@ -55,7 +72,7 @@ async def test_ignoring_someone_also_forgets_them(world):
     anna = world.people["anna"]
     world.app.memory.people[str(anna.id)] = {"name": "anna"}
     out = await command(world, admin, f"!ignoreuser {anna.id}")
-    assert "forgot what she knew" in out
+    assert "memory wiped" in out
     assert anna.id in world.app.cfg.ignored
     assert str(anna.id) not in world.app.memory.people
 
@@ -63,7 +80,7 @@ async def test_ignoring_someone_also_forgets_them(world):
 async def test_commands_without_ids_explain_themselves(world):
     admin = log_channel(world)
     out = await command(world, admin, "!addchannel")
-    assert "give me one or more ids" in out
+    assert "usage: `!addchannel <id ...>`" in out
 
 
 async def test_sleep_exclude_list_is_shared_with_the_away_store(world):
@@ -102,7 +119,7 @@ async def test_aliases_run_the_same_command(world):
     out = await command(world, world.channel, f"!AC {new.id}")
     assert f"+ #memes `{new.id}`" in out
     assert "#memes" in await command(world, world.channel, "!lc")
-    assert "she's free for 20 min" in await command(world, world.channel, "!fr 20")
+    assert "free for 20 min" in await command(world, world.channel, "!fr 20")
 
 
 async def test_memory_commands_answer_to_their_aliases(world):
@@ -178,7 +195,7 @@ async def test_commands_work_anywhere_without_a_command_channel(world):
     logs = log_channel(world)
     dm = FakeDM(world.client, world.owner)
     for channel in (world.channel, logs, dm):
-        assert "she's free" in await command(world, channel, "!free 5")
+        assert "free for 5 min" in await command(world, channel, "!free 5")
 
 
 async def test_the_log_channel_still_gets_the_log_with_commands_elsewhere(world):
@@ -208,24 +225,24 @@ async def test_a_command_is_not_chatted_about(world):
 async def test_commands_and_their_replies_stay_out_of_what_she_reads(world):
     await world.send(world.owner, "!free 5", to_her=False)
     feedback = world.channel.messages[-1]
-    assert "she's free" in feedback.content
+    assert "free for 5 min" in feedback.content
     assert not world.app.messages.usable(feedback)
     assert not world.app.messages.usable(world.channel.messages[-2])
     world.replies.append("hii")
     await world.send(world.people["anna"], "mitski hey")
-    assert "she's free" not in str(world.prompts[-1])
+    assert "free for 5 min" not in str(world.prompts[-1])
     assert "!free" not in str(world.prompts[-1])
 
 
 async def test_prefix_changes_live_and_is_saved(world):
-    assert "the prefix is `!`" in await command(world, world.channel, "!prefix")
-    assert "the prefix is now `?`" in await command(world, world.channel, "!px ?")
+    assert "prefix is `!`" in await command(world, world.channel, "!prefix")
+    assert "prefix set to `?`" in await command(world, world.channel, "!px ?")
     assert saved(world, "COMMAND_PREFIX") == "?"
     before = len(world.channel.messages)
     await world.app.router.route(FakeMessage(world.channel, world.owner, "!free 5", mentions=[]))
     await settle(world.app)
     assert len(world.channel.messages) == before + 1
-    assert "she's free" in await command(world, world.channel, "?free 5")
+    assert "free for 5 min" in await command(world, world.channel, "?free 5")
     reloaded = Settings.load(world.app.cfg.paths)
     assert reloaded.COMMAND_PREFIX == "?"
 

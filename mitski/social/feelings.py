@@ -641,16 +641,21 @@ class Feelings(Component):
             self.mood.feel("bored", 0.03, wording("feelings.why_bored"), now)
             self.dirty = True
 
-    def report(self):
+    # reasons=False leaves out why she feels that way (it can be about other people), for amods
+    def report(self, reasons=True):
         now = time.time()
         rows = [
             f"{name}: {self.mood.level(name, now):.2f}"
             + (f" (base {self._baseline(name, now):.2f})" if self._baseline(name, now) else "")
-            + (f" · {self.mood.felt[name]['why']}" if self.mood.felt.get(name, {}).get("why") else "")
+            + (f" · {self.mood.felt[name]['why']}" if reasons and self.mood.felt.get(name, {}).get("why") else "")
             for name in EMOTIONS
             if self.mood.level(name, now) >= 0.05
         ]
-        note = self.mood_note() or "nothing strong right now, she's in a normal mood"
+        if reasons:
+            note = self.mood_note()
+        else:
+            note = " and ".join(f"{mood_word(v)} {EMOTIONS[name][1]}" for name, v in self.mood.strongest(now))
+        note = note or "nothing strong, normal mood"
         return "**her mood**\n" + ("\n".join(rows) or "all calm") + f"\n-# {note}"
 
     def describe_person(self, d, user_id=None):

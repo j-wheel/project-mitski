@@ -7,6 +7,7 @@ from mitski.core import logs
 from mitski.core.component import Component
 from mitski.core.text import cut
 from mitski.core.texts import say, wording
+from mitski.memory import route, when
 from mitski.memory.dates import DAY, said_ago
 from mitski.memory.heuristics import words
 
@@ -18,6 +19,7 @@ MAX_ROWS = 300_000
 NEAR_SEC = 15 * 60
 SKIP_RECENT_SEC = 20 * 60
 CANDIDATES = 20
+TIME_CANDIDATES = 30
 AROUND = 2
 MIN_COSINE = 0.38
 RRF = 60
@@ -64,7 +66,25 @@ class ChatLog(Component):
         for sql in SCHEMA:
             self.db.execute(sql)
         self.db.commit()
+        self._drop_machinery()
         self.pending = [r[0] for r in self.db.execute("SELECT id FROM messages WHERE vec IS NULL")]
+
+    # messages about her being an ai or how she's made aren't kept. new ones never get in (keep), this clears out the
+    # ones from before, once: it remembers how far it got
+    def _drop_machinery(self):
+        self.db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
+        row = self.db.execute("SELECT v FROM meta WHERE k = 'ai_talk_cleared_upto'").fetchone()
+        upto = int(row[0]) if row else 0
+        found, gone, newest = self.memory.machinery, [], upto
+        for mid, text in self.db.execute("SELECT id, text FROM messages WHERE id > ?", (upto,)):
+            newest = max(newest, mid)
+            if found.found(text):
+                gone.append((mid,))
+        if gone:
+            self.db.executemany("DELETE FROM messages WHERE id = ?", gone)
+            log.info("removed %d old messages about her being an ai or how she's made", len(gone))
+        self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('ai_talk_cleared_upto', ?)", (str(newest),))
+        self.db.commit()
 
     def close(self):
         if self.db is not None:
@@ -87,7 +107,7 @@ class ChatLog(Component):
         if self.memory.opted_out(author) or (author.id in self.cfg.ignored and author.id != self.me.id):
             return
         text = cut(self.messages.text(msg), MAX_TEXT)
-        if not text:
+        if not text or self.memory.machinery.found(text):
             return
         mine = self.me is not None and author.id == self.me.id
         guild = getattr(msg, "guild", None)
@@ -189,12 +209,21 @@ class ChatLog(Component):
         if not rows:
             return []
         q = words(query)
+        trust = route.weights(query)
+        span = when.window(query, self.app.clock.now())
         kw = sorted(
             ((len(q & words(r[4])), i) for i, r in enumerate(rows) if q & words(r[4])), key=lambda x: (-x[0], -x[1])
         )
         ranks = {}
         for rank, (_, i) in enumerate(kw):
-            ranks[i] = ranks.get(i, 0.0) + 1 / (RRF + rank)
+            ranks[i] = ranks.get(i, 0.0) + trust["words"] / (RRF + rank)
+        if span is not None:
+            middle = (span[0] + span[1]) / 2
+            then = sorted(
+                (i for i, r in enumerate(rows) if when.inside(r[5], span)), key=lambda i: abs(rows[i][5] - middle)
+            )
+            for rank, i in enumerate(then[:TIME_CANDIDATES]):
+                ranks[i] = ranks.get(i, 0.0) + trust["time"] / (RRF + rank)
         cos = {}
         embedded = [i for i, r in enumerate(rows) if r[7]]
         qv = await self.memory.embed.query(cut(query, 1200)) if embedded and self.memory.embed.active else None
@@ -206,7 +235,7 @@ class ChatLog(Component):
             for rank, j in enumerate(order[:200]):
                 cos[embedded[j]] = float(sims[j])
                 if sims[j] >= MIN_COSINE:
-                    ranks[embedded[j]] = ranks.get(embedded[j], 0.0) + 1 / (RRF + rank)
+                    ranks[embedded[j]] = ranks.get(embedded[j], 0.0) + trust["meaning"] / (RRF + rank)
         top = sorted(ranks, key=lambda i: -ranks[i])[:CANDIDATES]
         if not top:
             return []

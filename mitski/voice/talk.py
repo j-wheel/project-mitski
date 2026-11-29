@@ -15,6 +15,7 @@ from mitski.core.clock import time_phrase
 from mitski.core.component import Component
 from mitski.core.text import cut
 from mitski.core.texts import fill, wording
+from mitski.llm import gpu
 from mitski.llm.client import ModelUnavailable
 
 log = logs.get("talk")
@@ -266,6 +267,7 @@ class VoiceTalk(Component):
                 self.transcript.append((None, short_name(self.me), text, time.time()))
                 log.info("said in the call: %s", text)
 
+    @gpu.as_job("voice")
     async def _write(self, user):
         turns, names = [], []
         last_line = ""
@@ -293,6 +295,9 @@ class VoiceTalk(Component):
             notes.append(about)
         seen = guard.read([last_line], self.messages.call(user), [], self.messages.own_names())
         notes += seen.notes
+        life = self.app.life.note(await self.app.life.relevant(last_line))
+        if life:
+            notes.append(life)
         mood = self.app.feelings.mood_note()
         if mood:
             notes.append(mood)
@@ -318,6 +323,7 @@ class VoiceTalk(Component):
             ln
             for ln in lines
             if not self.app.identity.wrong(ln)
+            and not self.app.blacklist.found(ln)
             and not guard.gibberish(ln)
             and not guard.does_the_work([ln], asked=False)
         ]

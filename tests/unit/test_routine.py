@@ -216,3 +216,17 @@ def test_the_listing_shows_what_she_is_doing(routine):
     assert "out with a friend until" in routine.listing()
     routine.on = False
     assert "off" in routine.listing()
+
+
+def test_a_range_with_one_number_means_always_that_many(make_cfg):
+    from mitski.config.settings import coerce
+
+    assert coerce("ROUTINE_ERRANDS_PER_DAY", [1]) == [1, 1]
+    assert coerce("ROUTINE_ERRANDS_PER_DAY", 2) == [2, 2]
+    assert coerce("ROUTINE_GAMES_PER_DAY", [3, 1]) == [1, 3]
+    assert coerce("READ_DELAY", [2.5]) == [2.5, 2.5]
+    assert coerce("ROUTINE_ERRANDS_PER_DAY", "lots") == [0, 2]
+    cfg = make_cfg(ROUTINE=True, ROUTINE_ERRANDS_PER_DAY=[1], ROUTINE_GAMES_PER_DAY=[1.4])
+    week = Routine(NS(cfg=cfg, clock=FakeClock(datetime(2026, 11, 2, 20, 0, tzinfo=UTC)))).week
+    assert week.errands_per_day == (1, 1) and week.games_per_day == (1, 1)
+    assert plan_day(date(2026, 11, 30), week, UTC, 0) is not None

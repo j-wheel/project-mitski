@@ -143,7 +143,10 @@ class CustomStatus(Component):
                 log.warning("couldn't write a new status: %s", e)
                 return False
             made = tidy(parse_json(out))
-            why = "not usable" if made is None else stale(made[0], recent, names)
+            if made is not None and self.app.blacklist.found(made[0]):
+                why = "using a blacklisted word"
+            else:
+                why = "not usable" if made is None else stale(made[0], recent, names)
             if why is None:
                 break
             log.info("her model's status was %s: %r", why, out)

@@ -10,6 +10,7 @@ from mitski.core import logs
 from mitski.core.clock import ago
 from mitski.core.component import Component
 from mitski.core.texts import say, wording
+from mitski.llm import gpu
 from mitski.reminders.timing import describe, due_time
 
 log = logs.get("reminders")
@@ -79,6 +80,7 @@ class ReminderScheduler(Component):
             channel = user.dm_channel or await user.create_dm()
         return channel
 
+    @gpu.as_job("reminders")
     async def _write(self, r, user, channel):
         by = self.app.get_user(r.by)
         when_asked = ago(r.made, time.time())

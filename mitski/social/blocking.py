@@ -78,7 +78,7 @@ class Blocking(Component):
 
     async def block(self, user, why="", delay=True):
         if self.app.owner.is_owner(user):
-            return "she can't block the account that runs her commands"
+            return "can't block the owner"
         if delay:
             await asyncio.sleep(random.uniform(*DELAY))
         target = self.app.client.get_user(user.id) or user

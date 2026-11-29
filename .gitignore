@@ -26,6 +26,7 @@ desktop.ini
 config/mitski.yaml
 config/keys.yaml
 config/paths.yaml
+config/life.yaml
 config/*.bak
 training/config/
 

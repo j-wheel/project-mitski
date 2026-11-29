@@ -5,6 +5,7 @@ pillow>=10
 emoji>=2.10
 ddgs>=6
 youtube-transcript-api>=0.6
+trafilatura>=2  # optional: cleaner text from pages she reads (READ_LINKS, SEARCH_READ_PAGES)
 mutagen>=1.47
 tzdata; sys_platform == "win32"
 numpy>=1.26  # VOICE_SPEAK: reading voice audio

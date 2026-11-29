@@ -12,6 +12,7 @@ from mitski.core import logs
 from mitski.core.component import Component
 from mitski.core.text import cut
 from mitski.core.texts import say
+from mitski.llm import gpu
 from mitski.llm.client import ModelUnavailable
 
 log = logs.get("dms")
@@ -219,6 +220,7 @@ class DirectMessages(Component):
         log.info("she said she'd dm %s, keeping her word", user)
         self.app.tasks.spawn(self.open(user, channel, promise=said), name=f"dm-promise-{user.id}")
 
+    @gpu.as_job("dms")
     async def open(self, user, channel, promise=None):
         await asyncio.sleep(random.uniform(*(self.cfg.DM_PROMISE_DELAY if promise else self.cfg.DM_DELAY)))
         try:

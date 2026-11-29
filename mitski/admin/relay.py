@@ -18,8 +18,12 @@ MODE_STYLE = {
 
 
 class RelayLog(Component):
+    @property
+    def on(self):
+        return bool(self.cfg.LOG_CHANNEL and self.cfg.LOG_POSTS)
+
     async def post(self, content):
-        if not self.cfg.LOG_CHANNEL:
+        if not self.on:
             return
         try:
             log = self.app.get_channel(self.cfg.LOG_CHANNEL) or await self.app.fetch_channel(self.cfg.LOG_CHANNEL)
@@ -28,7 +32,7 @@ class RelayLog(Component):
             log.warning("log failed", exc_info=True)
 
     async def interaction(self, mode, channel, person, their_msg, lines, extra=None, turns=0, label=None):
-        if not self.cfg.LOG_CHANNEL:
+        if not self.on:
             return
         title, _ = MODE_STYLE[mode]
         parts = [f"**{title}**"]

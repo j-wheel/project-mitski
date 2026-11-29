@@ -4,7 +4,7 @@ import time
 from mitski.core import logs
 from mitski.core.text import cut
 from mitski.core.texts import say, wording
-from mitski.memory import activity
+from mitski.memory import activity, route, when
 from mitski.memory.dates import DAY, birthday_in, parse_date, said_ago, until
 from mitski.memory.embeddings import cosine
 from mitski.memory.heuristics import unsure, words
@@ -37,7 +37,56 @@ class RecallMixin:
         for kind in ("jokes", "shared"):
             for i, j in enumerate(d.get(kind) or []):
                 out.append((kind, i, j["text"], j))
+        for i, p in enumerate(d.get("past") or []):
+            out.append(("past", i, p["text"], p))
         return out
+
+    @staticmethod
+    def _when(kind, obj):
+        if kind == "episode":
+            return obj.get("u", obj.get("t", 0))
+        if kind == "past":
+            return obj.get("until", obj.get("t", 0))
+        return obj.get("u", obj.get("t", 0))
+
+    # three rankings of what she knows about someone, merged: by shared words, by meaning (MEMORY_EMBED_URL) and,
+    # when they say when ("last week", "in march"), by being from then. how much each counts depends on the question
+    async def _fused(self, d, query, k):
+        items = self._items(d)
+        if not items:
+            return []
+        now = time.time()
+        span = when.window(query, self.app.clock.now())
+        trust = route.weights(query)
+        q = words(query or "")
+        rankings = {}
+        overlap = {i: len(q & words(text)) for i, (_kind, _key, text, _obj) in enumerate(items)} if q else {}
+        by_words = [i for i in overlap if overlap[i]]
+        by_words.sort(key=lambda i: -(overlap[i] + 0.3 * self._boost(items[i], now)))
+        rankings["words"] = by_words[: k + 10]
+        if self.embed.active:
+            vecs = await self.embed.docs([text for _, _, text, _ in items])
+            qv = await self.embed.query(cut(query, 1200)) if vecs else None
+            if vecs and qv:
+                sims = [cosine(qv, v) for v in vecs]
+                best = max(sims)
+                by_meaning = [i for i in range(len(items)) if sims[i] >= max(0.3, best - 0.15)]
+                rankings["meaning"] = sorted(by_meaning, key=lambda i: -sims[i])[: k + 10]
+        if span is not None:
+            middle = (span[0] + span[1]) / 2
+            found = set(rankings["words"]) | set(rankings.get("meaning", []))
+            then = [
+                i
+                for i, (kind, _key, _text, obj) in enumerate(items)
+                if when.inside(self._when(kind, obj), span) and (kind == "episode" or i in found)
+            ]
+            rankings["time"] = sorted(then, key=lambda i: abs(self._when(items[i][0], items[i][3]) - middle))
+        order = route.fuse(rankings, trust)
+        return [(items[i][0], items[i][3]) for i in order[: k + 5]]
+
+    def _boost(self, item, now):
+        kind, _key, _text, obj = item
+        return self.fact_score(obj, now) if kind == "fact" else 0.5
 
     def _keyword_hits(self, d, query, k):
         q = words(query or "")
@@ -57,22 +106,8 @@ class RecallMixin:
         d = user_or_d if isinstance(user_or_d, dict) else self.get(getattr(user_or_d, "id", None))
         if not d or not (query or "").strip():
             return []
-        items = self._items(d)
-        if self.embed.active and items:
-            vecs = await self.embed.docs([text for _, _, text, _ in items])
-            qv = await self.embed.query(cut(query, 1200)) if vecs else None
-            if vecs and qv:
-                scored = sorted(
-                    ((cosine(qv, v), kind, obj) for (kind, _, _, obj), v in zip(items, vecs, strict=False)),
-                    key=lambda x: -x[0],
-                )
-                best = scored[0][0]
-                keep = [(kind, obj) for sc, kind, obj in scored[: k + 5] if sc >= max(0.35, best - 0.12)]
-                for hit in self._keyword_hits(d, query, 2):
-                    if hit not in keep:
-                        keep.append(hit)
-                return (await self._reranked(query, keep, k) if rerank else keep)[:k]
-        return self._keyword_hits(d, query, k)
+        hits = await self._fused(d, query, k)
+        return (await self._reranked(query, hits, k) if rerank else hits)[:k]
 
     async def _reranked(self, query, hits, k):
         if len(hits) <= 1 or not self.rerank.active:
@@ -114,6 +149,8 @@ class RecallMixin:
                 where=where,
                 summary=obj["summary"].rstrip("."),
             )
+        if kind == "past":
+            return say("memory.used_to_fact", name=call, text=obj["text"], when=said_ago(obj.get("until", 0), now))
         if kind == "jokes":
             return say("memory.inside_joke", name=call, joke=obj["text"])
         if kind == "shared":
@@ -180,8 +217,6 @@ class RecallMixin:
         ]
         if "her_nick" in s:
             out.append(say("memory.her_nickname", nickname=s["her_nick"]["v"], nickname2=s["her_nick"]["v"]))
-        elif "nickname" in s:
-            out.append(say("memory.wants_to_be_called", nickname=s["nickname"]["v"], name=name))
         if d.get("calls_her"):
             out.append(say("memory.calls_you", name=call, pet_name=d["calls_her"]["v"]))
         if d.get("pinned"):
@@ -293,7 +328,11 @@ class RecallMixin:
                 (say("memory.recently", name=call) + " ") + "; ".join(passed[:3]) + wording("memory.ask_how_it_went")
             )
         picked = self.pick_facts(d, context, self.facts_in_prompt if full else 4, now)
-        said = [f["text"] for f in picked if not unsure(f)]
+        said = [
+            f["text"] + ("".join(" " + say("memory.fact_used_to", old=w["text"]) for w in f.get("was", [])[-1:]))
+            for f in picked
+            if not unsure(f)
+        ]
         heard = [f["text"] for f in picked if unsure(f)]
         if said:
             out.append((say("memory.told_you", name=call) + " ") + "; ".join(said) + ".")
@@ -371,7 +410,7 @@ class RecallMixin:
         for key, slot in d["slots"].items():
             if (
                 key in SLOT_LABELS
-                and key not in ("her_nick", "nickname")
+                and key != "her_nick"
                 and slot.get("prev")
                 and now - slot["t"] < DAY
                 and not unsure(slot)

@@ -387,6 +387,7 @@ class LifePlanner(Component):
         if not ok:
             self.retry_at[key] = monotonic.monotonic() + RETRY_SEC
 
+    @gpu.as_job("routine")
     async def plan_day(self, day, tz):
         data = self._store()
         term = await self._term(day)
@@ -443,6 +444,7 @@ class LifePlanner(Component):
             log.info("no forecast for %s", day, exc_info=True)
             return ""
 
+    @gpu.as_job("routine")
     async def _term(self, day):
         data = self._store()
         term = data["term"]
@@ -493,6 +495,7 @@ class LifePlanner(Component):
         log.info("her year: %s until %s (%s)", phase, term["until"], term["semester"])
         return term
 
+    @gpu.as_job("routine")
     async def _weekly(self, day, term):
         data = self._store()
         key = term.get("semester") or str(day.year)
@@ -519,6 +522,7 @@ class LifePlanner(Component):
         log.info("her weekly schedule for %s: %d things", key, len(items))
         return items
 
+    @gpu.as_job("routine")
     async def _week(self, day, term, weekly):
         data = self._store()
         monday = day - timedelta(days=day.weekday())

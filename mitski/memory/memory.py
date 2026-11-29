@@ -6,6 +6,7 @@ from mitski.core.collections import BoundedDict
 from mitski.memory.commands import CommandsMixin
 from mitski.memory.database import PeopleDB
 from mitski.memory.embeddings import Embedder
+from mitski.memory.machinery import Machinery
 from mitski.memory.notes import NotesMixin
 from mitski.memory.recall import RecallMixin
 from mitski.memory.rerank import Reranker
@@ -36,6 +37,7 @@ class Memory(NotesMixin, RecallMixin, CommandsMixin, PeopleStore):
             legacy_self=cfg.paths.data_file("self.json"),
         )
         self.save_lock = asyncio.Lock()
+        self.machinery = Machinery(lambda: app.messages.own_names() if getattr(app, "messages", None) else ())
         self.embed = Embedder(cfg, lambda: app.http)
         self.rerank = Reranker(cfg, lambda: app.http)
         self.people = {}

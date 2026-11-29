@@ -12,6 +12,7 @@ from mitski.core.collections import BoundedDict
 from mitski.core.component import Component
 from mitski.core.text import cut
 from mitski.core.texts import fill, say, wording
+from mitski.llm import gpu
 from mitski.reminders.timing import HINT as REMINDER_HINT
 
 log = logs.get("brain")
@@ -150,7 +151,9 @@ class Brain(Component):
                 return await asyncio.shield(running)
             except Exception:
                 log.debug("the early plan for %s failed, planning again", target.id)
-        q = self._question(target, msgs, channel, explicit, to_her, said, parts)
+        newest = said or self.messages.text(target)
+        life = await self.app.life.relevant(newest, asked=voice.asked_about_her(newest))
+        q = self._question(target, msgs, channel, explicit, to_her, said, parts, life)
         task = asyncio.ensure_future(self._plan(q))
         self.thinking[target.id] = task
         try:
@@ -161,7 +164,7 @@ class Brain(Component):
         self.done[target.id] = thought
         return thought
 
-    def _question(self, target, msgs, channel, explicit, to_her, said, parts):
+    def _question(self, target, msgs, channel, explicit, to_her, said, parts, life=()):
         newest = said or self.messages.text(target)
         return Question(
             target=target,
@@ -177,7 +180,7 @@ class Brain(Component):
             to_her=to_her,
             recent=self._recent_chat(msgs),
             about=self._replying_to(target),
-            knows=self._knows(target.author, newest),
+            knows="\n".join(x for x in (self._knows(target.author, newest), self.app.life.note(life)) if x),
         )
 
     def _knows(self, user, said):
@@ -249,6 +252,7 @@ class Brain(Component):
             history=bool(channel),
         )
 
+    @gpu.as_job("planner")
     async def _plan(self, q):
         tools = self._tools(q.channel)
         system, user, schema, budget = prompts.plan_request(q, tools, self.app.clock.now())
@@ -405,11 +409,14 @@ class Brain(Component):
         ]
         log.info("%s: %s", q.name, " | ".join([head, *(p for p in parts if p)]))
         if steps or brief:
-            await self.app.relay.post(
-                f"**thought about {q.name}'s message** ({reply_type}, to {to_her})\n"
-                + "".join(f"- {s['tool']}: `{cut(s['input'], 80)}`\n" for s in steps)
-                + "".join(f"> {cut(c, 300)}\n" for c in checked)
-                + (f"**will say:** {brief}" if brief else "")
+            self.app.tasks.spawn(
+                self.app.relay.post(
+                    f"**thought about {q.name}'s message** ({reply_type}, to {to_her})\n"
+                    + "".join(f"- {s['tool']}: `{cut(s['input'], 80)}`\n" for s in steps)
+                    + "".join(f"> {cut(c, 300)}\n" for c in checked)
+                    + (f"**will say:** {brief}" if brief else ""),
+                ),
+                name="relay-thought",
             )
 
     async def run(self, tool, arg, target, msgs, name, channel=None):

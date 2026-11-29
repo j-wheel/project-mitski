@@ -236,6 +236,8 @@ class ContextBuilder(Component):
                     key=lambda m: m.id,
                 )[-self.cfg.MEANWHILE_MSGS :]
         await self.app.youtube.prefetch(msgs)
+        await self.app.links.prefetch(msgs)
+        await self.app.music.prefetch(msgs)
         await self.app.vision.prefetch(list(msgs) + around, skip_author=self.me.id)
         others = sorted(
             {

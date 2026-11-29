@@ -80,7 +80,7 @@ async def test_ai_made_pictures_are_skipped_by_their_metadata(world):
 async def test_nothing_usable_tries_again_in_an_hour(world):
     edits = setup(world, [png(100, 100)])
     out = await world.app.self_profile.change("testing")
-    assert "couldn't find" in out and not edits
+    assert "no good picture" in out and not edits
     assert world.app.self_profile.data["next_at"] - time.time() < 3700
 
 

@@ -153,6 +153,10 @@ several_questions: >-
   each, or one line that covers two if that's more natural, in whatever order fits. Use your own words, never repeat
   theirs back.
 
+# redo: her reply had a word or phrase from her blacklist in it. fills in: {words}
+fix_blacklisted: >-
+  Never say {words}, not even as a joke or in another spelling. Say what you mean with other words.
+
 # redo: she said hi out of nowhere. fills in: {name}, {said}
 fix_random_hi: >-
   That doesn't fit: {name} said "{said}" and you just said hi out of nowhere. Reply to what {name} actually said.

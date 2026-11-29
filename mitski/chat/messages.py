@@ -64,6 +64,9 @@ class MessageView(Component):
             info = self.app.youtube.cache.get(vid)
             tags.append(f"[youtube video: {info['title']}]" if info and info.get("title") else "[youtube video]")
         tags += self.app.vision.tags(m)
+        links = getattr(self.app, "links", None)
+        if links is not None:
+            tags += [t for t in (links.tag(u) for u in links.links(m.content)) if t]
         if not tags and not text and ANY_URL.search(m.content):
             tags.append("[gif]" if re.search(r"giphy\.com|tenor\.com", m.content, re.I) else "[link]")
         if not text and not tags and m.attachments:

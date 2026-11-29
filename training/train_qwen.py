@@ -277,8 +277,8 @@ def find_llama_cpp():
     return None
 
 
-def export_lora_gguf(lora_dir):
-    out = os.path.join(OUT_DIR, "mitski-lora-f16.gguf")
+def export_lora_gguf(lora_dir, name="mitski-lora-f16.gguf"):
+    out = os.path.join(OUT_DIR, name)
     llama = find_llama_cpp()
     cmd_hint = (
         f"python llama.cpp/convert_lora_to_gguf.py {lora_dir} --outfile {out} --outtype f16 "

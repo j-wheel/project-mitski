@@ -43,7 +43,7 @@ async def test_quiet_command_from_the_log_channel(world):
     await world.app.router.route(FakeMessage(log, world.owner, f"!quiet 15 {world.guild.id}"))
     await settle(world.app)
     assert world.app.away.is_quiet(world.guild.id)
-    assert "completely quiet in the server for 15 min" in log.messages[-1].content
+    assert "quiet in the server for 15 min" in log.messages[-1].content
 
 
 async def test_two_quick_messages_get_one_reply(world):

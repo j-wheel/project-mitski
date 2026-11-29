@@ -124,6 +124,8 @@ class DraftFilter(Component):
         joking=False,
         baited=False,
     ):
+        if self.app.blacklist.found_in(lines):
+            return "blacklisted"
         if any(guard.gibberish(ln) for ln in lines):
             return "gibberish"
         if said and guard.laughing_at_nothing(lines, said, joking):

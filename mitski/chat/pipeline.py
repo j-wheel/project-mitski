@@ -22,6 +22,7 @@ from mitski.core.component import Component
 from mitski.core.metrics import Metrics
 from mitski.core.text import cut
 from mitski.core.texts import fill, say, wording
+from mitski.llm import gpu
 from mitski.llm.client import ModelUnavailable, drop_unfinished, stopped_at_limit
 
 log = logs.get("pipeline")
@@ -44,6 +45,7 @@ MANY_LINES_REPLY_CHANCE = 0.7
 SPACED_CHANCE = 0.5
 LOOK_POLL_SEC = 30
 SEEN_LATE_SEC = 180
+MAINTENANCE_DOING = "busy with something"
 CATCHING_UP_SEC = (5, 180)
 PING_TOO_OLD_SEC = 3 * 3600
 WANTS_ONE_BACK = re.compile(r"^(?:gn|gm)\b", re.I)
@@ -101,6 +103,7 @@ class Reply:
     thought: Thought = field(default_factory=Thought)
     extras: list = field(default_factory=list)
     extras_for: int | None = None
+    life: list = field(default_factory=list)
     things: list | None = None
     parts: list | None = None
     layout: str = shape.QUICK
@@ -209,7 +212,13 @@ class ReplyPipeline(Component):
     async def respond(self, channel, mode, key=None, trigger=None, inner="", aim=None):
         if mode == "ambient" and not self.app.routine.free_in(getattr(getattr(channel, "guild", None), "id", None)):
             return
+        maintenance = self.app.maintenance
+        if mode == "ambient" and maintenance.paused:
+            return
+        paused_for = await maintenance.wait_out()
         waited, was_doing = await self._until_she_sees_it(mode, key)
+        if paused_for >= 1:
+            waited, was_doing = waited + paused_for, was_doing or MAINTENANCE_DOING
         lock = self.state.channel_locks.setdefault(channel.id, asyncio.Lock())
         if mode == "ambient" and lock.locked():
             return
@@ -365,7 +374,7 @@ class ReplyPipeline(Component):
             if not await self._read(early, quiet=True):
                 return
             if reply.trigger is trigger and early.target is not None:
-                await self._think(early)
+                await asyncio.gather(self._think(early), self._media_notes(early.ctx.msgs))
         except Exception:
             log.debug("[%s] getting ready early didn't work, it's done the normal way", reply.tag, exc_info=True)
 
@@ -489,6 +498,10 @@ class ReplyPipeline(Component):
             parts=[p.text for p in reply.pieces] if len(reply.pieces) > 1 else None,
         )
 
+    async def _media_notes(self, msgs):
+        app = self.app
+        return list(await asyncio.gather(app.youtube.notes(msgs), app.links.notes(msgs), app.music.notes(msgs)))
+
     async def _plan(self, reply):
         target, channel = reply.target, reply.channel
         reply.thought = await self._think(reply)
@@ -504,8 +517,10 @@ class ReplyPipeline(Component):
         ):
             await self._leave_it(reply)
             return reply.stop("no reply needed")
+        reply.life = await self.app.life.relevant(reply.said, asked=voice.asked_about_her(reply.said, reply.ctx.others))
         reply.extras = (
-            [await self.app.youtube.notes(reply.ctx.msgs)]
+            await self._media_notes(reply.ctx.msgs)
+            + [self.app.life.note(reply.life)]
             + reply.thought.notes
             + await self.app.scheduler.apply(reply.thought, target, channel)
         )
@@ -657,6 +672,16 @@ class ReplyPipeline(Component):
                 if reply.mode != "ambient" and self.cfg.REACTIONS:
                     await self.app.reactions.react(reply.trigger)
                 return reply.stop("bad draft")
+        if reply.lines and reply.life:
+            wrong = await self.app.life.contradiction(reply.lines, reply.life)
+            if wrong:
+                Metrics.event("redo life story")
+                first = list(reply.lines)
+                retry = await self._retry(reply, say("persona.fix_life", fact=wrong), seen)
+                if retry:
+                    reply.lines = retry
+                    if reply.clean_retry:
+                        self.app.preferences.keep(reply, first, reply.lines, "life story")
         if reply.lines and reply.things and too_few_answers(len(reply.lines), len(reply.things)):
             log.info("[%s] %d lines for %d questions, trying again", reply.tag, len(reply.lines), len(reply.things))
             Metrics.event("answer all retry")
@@ -739,6 +764,9 @@ class ReplyPipeline(Component):
         return reply.baited >= IGNORE_BAIT_AFTER and random.random() < IGNORE_BAIT_CHANCE
 
     def _fix_for(self, problem, reply):
+        if problem == "blacklisted":
+            words = self.app.blacklist.found_in(reply.lines) or self.app.blacklist.entries
+            return say("chat.fix_blacklisted", words=", ".join(f'"{w.strip("*")}"' for w in words))
         if problem == "ai game":
             return guard.FIX_AI_FRAME
         if problem == "doing the work":
@@ -759,6 +787,7 @@ class ReplyPipeline(Component):
     def _asked_directly(self, reply):
         return voice.asked_about_her(reply.said, reply.ctx.others)
 
+    @gpu.as_job("redo")
     async def _retry(self, reply, fix, seen):
         drafts = self.app.drafts
         direct = self._asked_directly(reply)
@@ -787,6 +816,7 @@ class ReplyPipeline(Component):
                 ln
                 for ln in lines
                 if ln not in copied
+                and not self.app.blacklist.found(ln)
                 and not ROBOTIC.search(ln)
                 and not SERVILE.search(ln)
                 and not LIST_LINE.match(ln)
@@ -835,7 +865,18 @@ class ReplyPipeline(Component):
             reply.addr = reply.anchor if self._owed(reply) else None
         if self._too_late(reply):
             return reply.stop("too late")
-        return True
+        return await self._keep_clean(reply)
+
+    # the rewrites after polish (answering properly, refocusing) are checked against her blacklist one last time
+    async def _keep_clean(self, reply):
+        if not self.app.blacklist.found_in(reply.lines):
+            return True
+        log.info("[%s] a rewrite used a blacklisted word, trying again: %s", reply.tag, " | ".join(reply.lines))
+        Metrics.event("redo blacklisted")
+        reply.lines = self.app.blacklist.clean(
+            await self._retry(reply, self._fix_for("blacklisted", reply), self._seen(reply))
+        )
+        return bool(reply.lines) or reply.stop("blacklisted")
 
     def _owed(self, reply):
         return reply.mode == "direct" and not self._chiming(reply)
@@ -1017,6 +1058,10 @@ class ReplyPipeline(Component):
         if to_user is not None:
             self.memory.her_said(to_user, reply.lines)
         self.app.blocking.said(shown, to_user)
+        favorites = self.app.favorites
+        aimed = reply.addr or trigger
+        if favorites.on and favorites.laughed_at(reply.lines):
+            favorites.maybe_save(aimed, "laughed at it")
         extra, extra_msg = await self.app.extras.after_reply(channel, reply.lines)
         if extra_msg:
             sender.remember([extra_msg], talking_to)
@@ -1031,8 +1076,11 @@ class ReplyPipeline(Component):
         how = "" if mode == "dm" else f" ({delivery.describe(self.messages.call)})"
         log.info("[%s] %s -> %s%s: %s%s", reply.tag, where, to_user or "the chat", how, " | ".join(shown), tag)
         their_msg = delivery.msg or trigger
-        await self.app.relay.interaction(
-            mode, channel, to_user or trigger.author, their_msg, shown, extra, len(reply.ctx.turns)
+        self.app.tasks.spawn(
+            self.app.relay.interaction(
+                mode, channel, to_user or trigger.author, their_msg, shown, extra, len(reply.ctx.turns)
+            ),
+            name="relay-reply",
         )
         if mode != "dm":
             self.app.dms.check_promise(reply.lines, their_msg, reply.ctx.msgs, channel)

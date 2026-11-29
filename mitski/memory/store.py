@@ -20,7 +20,6 @@ from mitski.memory.dates import (
 from mitski.memory.heuristics import (
     AGE_NOW,
     BEING_AI_OR_HUMAN,
-    CALL_ME,
     DISCLOSURE,
     DONT_CALL,
     FIRST_PERSON,
@@ -41,6 +40,12 @@ from mitski.memory.schema import CATEGORIES, MONTHS, SLOTS
 log = logs.get("memory")
 
 VOICE_BACKUP = "memory.before-voice-fix.db"
+NICKNAME_BACKUP = "memory.before-nickname-removal.db"
+MACHINERY_BACKUP = "memory.before-ai-talk-removal.db"
+TEXT_LISTS = ("facts", "threads", "jokes", "shared", "avoid", "past")
+WAS_KEPT = 3
+PAST_KEPT = 15
+TEXT_FIELDS = ("portrait", "bond", "talk_style", "history")
 NOTES_ABOUT_US = ("bond", "portrait", "talk_style", "history")
 LISTS_ABOUT_US = (
     ("episodes", "summary"),
@@ -65,15 +70,74 @@ class PeopleStore:
                 d["facts"].remove(f)
             if junk:
                 log.info("%s: removed %d non-facts: %s", d.get("name"), len(junk), "; ".join(f["text"] for f in junk))
-            for key in ("nickname", "her_nick"):
-                v = str(d["slots"].get(key, {}).get("v", "")).lower()
-                if d["slots"].get(key, {}).get("src") in ("asked", "named"):
-                    continue
-                if v in PET_NAMES or v == str(self.her_name() if self.her_id() else "").lower():
-                    log.info("%s: removed %s %r, that's a pet name, not their name", d.get("name"), key, v)
-                    d["slots"].pop(key)
+            v = str(d["slots"].get("her_nick", {}).get("v", "")).lower()
+            if d["slots"].get("her_nick", {}).get("src") != "named" and (
+                v in PET_NAMES or v == str(self.her_name() if self.her_id() else "").lower()
+            ):
+                log.info("%s: removed her_nick %r, that's a pet name, not their name", d.get("name"), v)
+                d["slots"].pop("her_nick")
+        self._drop_nicknames_on_load()
+        self._drop_machinery_on_load()
         self._fix_voice_on_load()
         return self.people
+
+    # nothing about her being an ai, how she's made or what she runs on stays in her memory, whoever said it
+    def _drop_machinery_on_load(self):
+        found, removed = self.machinery, []
+        for d in [*self.people.values(), self.own]:
+            removed += self._drop_machinery(d, found)
+        if not removed:
+            return
+        if self.db.backup(self.db.path.with_name(MACHINERY_BACKUP)):
+            log.info("saved a copy of her memory as %s before removing talk about her being an ai", MACHINERY_BACKUP)
+        self.dirty = True
+        log.info(
+            "removed %d memories about her being an ai or how she's made: %s", len(removed), " | ".join(removed[:20])
+        )
+
+    @staticmethod
+    def _drop_machinery(d, found):
+        removed = []
+        for key in TEXT_LISTS:
+            items = d.get(key)
+            if isinstance(items, list):
+                kept = [x for x in items if not (isinstance(x, dict) and found.found(x.get("text")))]
+                removed += [str(x.get("text", "")) for x in items if x not in kept]
+                d[key] = kept
+        if isinstance(d.get("episodes"), list):
+            kept = []
+            for e in d["episodes"]:
+                summary = found.clean_text(str(e.get("summary") or ""))
+                if summary != e.get("summary"):
+                    removed.append(str(e.get("summary")))
+                if summary:
+                    kept.append({**e, "summary": summary})
+            d["episodes"] = kept
+        for key in TEXT_FIELDS:
+            text = d.get(key)
+            if isinstance(text, str) and found.found(text):
+                removed.append(text)
+                d[key] = found.clean_text(text)
+        for key, slot in list((d.get("slots") or {}).items()):
+            if isinstance(slot, dict) and found.found(str(slot.get("v") or "")):
+                removed.append(f"{key}: {slot.get('v')}")
+                del d["slots"][key]
+        if isinstance(d.get("calls_her"), dict) and found.found(str(d["calls_her"].get("v") or "")):
+            removed.append(f"calls her {d['calls_her'].get('v')}")
+            d.pop("calls_her")
+        return removed
+
+    # she doesn't keep the name people ask to be called anymore, only their real name and the nickname she gave them
+    def _drop_nicknames_on_load(self):
+        having = [d for d in self.people.values() if "nickname" in d.get("slots", {})]
+        if not having:
+            return
+        if self.db.backup(self.db.path.with_name(NICKNAME_BACKUP)):
+            log.info("saved a copy of her memory as %s before removing nicknames", NICKNAME_BACKUP)
+        for d in having:
+            d["slots"].pop("nickname")
+        self.dirty = True
+        log.info("removed the nickname field from %d people", len(having))
 
     def _fix_voice_on_load(self):
         pending = sum(self.fix_voice_of(d) for d in self.people.values()) + self.fix_own_voice()
@@ -272,17 +336,14 @@ class PeopleStore:
         d = user_or_d if isinstance(user_or_d, dict) else self.get(getattr(user_or_d, "id", None))
         if not d:
             return None
-        s = d.get("slots", {})
-        for key in ("her_nick", "nickname"):
-            if key in s and s[key].get("v"):
-                return s[key]["v"]
-        return None
+        nick = d.get("slots", {}).get("her_nick", {})
+        return nick.get("v") or None
 
     def all_names(self):
         out = set()
         for d in self.people.values():
             out |= {str(d.get("name", "")).lower(), str(d.get("username", "")).lower()}
-            for key in ("her_nick", "nickname", "real_name"):
+            for key in ("her_nick", "real_name"):
                 if key in d.get("slots", {}):
                     out.add(str(d["slots"][key]["v"]).lower())
         out.discard("")
@@ -339,38 +400,15 @@ class PeopleStore:
         if m:
             bad = clean_name(m.group(1)) or ""
             bad = {bad.lower(), bad.split(" ")[0].lower()} - {""}
-            for key in ("her_nick", "nickname"):
-                if bad and key in d["slots"] and d["slots"][key]["v"].lower() in bad:
-                    changes.append(f"- {key}: {d['slots'][key]['v']} (they don't like it)")
-                    del d["slots"][key]
-        else:
-            m = CALL_ME.search(text)
-            nick = clean_name(m.group(1)) if m else None
-            if nick and nick.lower() != str(d.get("name", "")).lower():
-                self._set_slot(d, "nickname", nick, "asked", changes)
-                if "her_nick" in d["slots"]:
-                    changes.append(f"- her_nick: {d['slots'].pop('her_nick')['v']} (they asked for {nick})")
+            if bad and "her_nick" in d["slots"] and d["slots"]["her_nick"]["v"].lower() in bad:
+                changes.append(f"- her_nick: {d['slots']['her_nick']['v']} (they don't like it)")
+                del d["slots"]["her_nick"]
         m = MY_NAME.search(text)
         name = clean_name(m.group(1)) if m else None
         if name and " " not in name:
             self._set_slot(d, "real_name", name, "said", changes)
         if changes:
             self._report(d["name"], changes, " " + wording("memory.slot_heard_directly"))
-
-    def _asked_for(self, nick, theirs, her):
-        nick = (clean_name(nick) or "").lower()
-        if not nick or nick in PET_NAMES or nick == (her or "").lower():
-            return False
-        first = re.escape(nick.split(" ")[0])
-        return bool(
-            re.search(
-                r"\b(?:call me|i go by|my name'?s|my name is|i'?m called|known as|name'?s)\W+(?:\w+\W+){0,2}"
-                + first
-                + r"\b",
-                theirs,
-                re.I,
-            )
-        )
 
     def her_said(self, user, lines):
         if not self.enabled or user is None or self._is_her(user):
@@ -417,6 +455,8 @@ class PeopleStore:
         value = clean_fact(value)
         if not value or NON_ANSWER.match(value) or value.lower().replace(" ", "_") == key:
             return
+        if self.machinery.found(value):
+            return
         now = time.time()
         old = d["slots"].get(key)
         if old and rank(old.get("src")) >= rank("said") and rank(src) < rank("her"):
@@ -436,7 +476,7 @@ class PeopleStore:
                 if p[2]:
                     entry["y"] = p[2]
                 entry["v"] = f"{MONTHS[p[0] - 1]} {p[1]}" + (f" {p[2]}" if p[2] else "")
-        elif key in ("nickname", "her_nick", "real_name"):
+        elif key in ("her_nick", "real_name"):
             name = clean_name(value)
             if not name:
                 return
@@ -487,6 +527,8 @@ class PeopleStore:
 
     def _add_fact(self, store, text, cat, src, when, changes, prefix="F", name=None, quote=None, tags=None):
         text = clean_fact(text, name)
+        if self.machinery.found(text):
+            return
         if (
             not (3 <= len(text) <= 160)
             or NON_ANSWER.match(text)
@@ -535,14 +577,21 @@ class PeopleStore:
         self.dirty = True
         return f
 
-    def _update_fact(self, store, fid, text, when, changes, prefix="F", name=None, src="said", quote=None):
+    # was_true: the old version was true until now (they quit, moved...), kept so she knows what changed
+    def _update_fact(
+        self, store, fid, text, when, changes, prefix="F", name=None, src="said", quote=None, was_true=False
+    ):
         f = self._find(store, fid)
         text = clean_fact(text, name)
         if f is None or not (3 <= len(text) <= 160) or text == f["text"] or NON_ANSWER.match(text):
             return
+        if self.machinery.found(text):
+            return
         if rank(f.get("src")) >= rank("said") and rank(src) < rank("her"):
             return
-        changes.append(f"~ {prefix}{fid}: {f['text']} → {text}")
+        changes.append(f"~ {prefix}{fid}: {f['text']} → {text}" + (" (it used to be true)" if was_true else ""))
+        if was_true:
+            f["was"] = [*f.get("was", []), {"text": f["text"], "until": time.time()}][-WAS_KEPT:]
         f["text"], f["u"], f["src"] = text, time.time(), src
         if quote:
             f["q"] = cut(clean_fact(quote), 160)
@@ -550,18 +599,26 @@ class PeopleStore:
             f["when"] = when
         self.dirty = True
 
-    def _forget_fact(self, store, fid, changes, prefix="F", why=""):
+    # past=True: it was true but isn't anymore, so it's kept as something that used to be (never when asked to forget)
+    def _forget_fact(self, store, fid, changes, prefix="F", why="", past=False):
         f = self._find(store, fid)
         if f is None:
             return
         store["facts"].remove(f)
-        changes.append(f"- {prefix}{fid} {f['text']}" + (f" ({why})" if why else ""))
+        if past:
+            store["past"] = [
+                *store.get("past", []),
+                {"text": f["text"], "cat": f.get("cat", "other"), "t": f.get("t", 0), "until": time.time()},
+            ][-PAST_KEPT:]
+        changes.append(
+            f"- {prefix}{fid} {f['text']}" + (f" ({why})" if why else "") + (" (kept as past)" if past else "")
+        )
         self.dirty = True
 
     def _merge_facts(self, store, ids, text, changes, prefix="F", name=None):
         facts = [f for f in (self._find(store, i) for i in dict.fromkeys(ids)) if f]
         text = clean_fact(text, name)
-        if len(facts) < 2 or not (3 <= len(text) <= 200):
+        if len(facts) < 2 or not (3 <= len(text) <= 200) or self.machinery.found(text):
             return
         keep = min(facts, key=lambda f: f["id"])
         for f in facts:
@@ -619,7 +676,7 @@ class PeopleStore:
 
         def names(d):
             out = {str(d.get("name", "")).lower(), str(d.get("username", "")).lower()}
-            for key in ("nickname", "her_nick", "real_name"):
+            for key in ("her_nick", "real_name"):
                 out.add(str(d["slots"].get(key, {}).get("v", "")).lower())
             return out - {""}
 
@@ -675,7 +732,10 @@ class PeopleStore:
                 + (f" @{f['when']}" if f.get("when") else "")
                 + (f" ×{f['n']}" if f.get("n", 1) > 1 else "")
                 + (f' ← "{cut(f["q"], 60)}"' if f.get("q") else "")
+                + "".join(f" (was: {w['text']})" for w in f.get("was", [])[-1:])
             )
+        for p in d.get("past", []):
+            lines.append(f"`past` {p['text']} (until {said_ago(p['until'], now)})")
         act = activity.summary(d, now)
         if act:
             lines.append(f"`discord` {act}")

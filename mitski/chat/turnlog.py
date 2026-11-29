@@ -22,13 +22,16 @@ class TurnLog(Component):
     def on(self):
         return bool(self.cfg.TURN_LOG)
 
-    def decided(self, channel, window, thought, motivation, target, joined):
+    def decided(self, channel, window, thought, motivation, target, joined, role="", reason="", gate=None):
         if not self.on or not window or self._private(window):
             return
         me = self.me.id if self.me else None
         row = {
             "t": round(time.time()),
             "decision": "join" if joined else "skip",
+            "role": role,
+            "reason": reason,
+            "gate": gate,
             "motivation": motivation,
             "needed": int(self.cfg.THOUGHT_MIN_MOTIVATION),
             "thought": thought,

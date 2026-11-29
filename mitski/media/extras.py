@@ -12,6 +12,7 @@ from mitski.core import logs
 from mitski.core.component import Component
 from mitski.core.text import cut
 from mitski.core.texts import say, wording
+from mitski.llm import gpu
 
 log = logs.get("extras")
 
@@ -36,6 +37,7 @@ class Extras(Component):
         super().__init__(app)
         self.warned = set()
 
+    @gpu.as_job("stickers")
     async def pick_sticker(self, guild, lines):
         stickers = [
             s
@@ -171,7 +173,12 @@ class Extras(Component):
         if upload:
             self.warn_once(channel, "gif", "no 'embed links' permission, so she uploads gifs as files here")
         try:
-            gif = await self.find_gif("\n".join(lines), self.app.policy.gif_rating(channel))
+            gif = None
+            favorites = self.app.favorites
+            if favorites.on and random.random() < float(self.cfg.GIF_FAVORITE_SHARE):
+                gif = await favorites.pick(lines)
+            if not gif:
+                gif = await self.find_gif("\n".join(lines), self.app.policy.gif_rating(channel))
             if not gif:
                 return None, None
             if upload:
@@ -179,12 +186,13 @@ class Extras(Component):
                 if not data:
                     return None, None
                 name = re.sub(r"[^\w-]+", "-", gif["title"])[:60].strip("-") or "gif"
+                ext = ".mp4" if gif["file"].split("?")[0].lower().endswith(".mp4") else ".gif"
                 await asyncio.sleep(random.uniform(0.8, 2.5))
                 if self.messages.muted(channel):
                     return None, None
                 async with self.app.voice.typing_in(channel):
                     msg = await channel.send(
-                        file=discord.File(io.BytesIO(data), filename=f"{name}.gif"), allowed_mentions=NO_PINGS
+                        file=discord.File(io.BytesIO(data), filename=f"{name}{ext}"), allowed_mentions=NO_PINGS
                     )
                 return gif["link"], msg
             await asyncio.sleep(random.uniform(0.8, 2.5))

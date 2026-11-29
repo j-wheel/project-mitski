@@ -25,9 +25,6 @@ AGE_NOW = re.compile(
 NAME_WORD = r"([A-Za-z][\w'\-]{1,19}(?:\s+[A-Za-z][\w'\-]{1,19})?)"
 
 
-CALL_ME = re.compile(r"\b(?:(?:you|u) can |just |pls |please )?(?:call me|i go by)\s+" + NAME_WORD, re.I)
-
-
 MY_NAME = re.compile(r"\b(?:my (?:real |irl )?name(?:'s| is)|i'?m called)\s+" + NAME_WORD, re.I)
 
 

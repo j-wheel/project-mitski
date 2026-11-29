@@ -21,7 +21,16 @@ a throwaway account and don't be surprised if it gets banned.
   `THOUGHT_MIN_MOTIVATION` or more she joins in, answering the message that made her want to, with that thought in
   her notes. A thought that wasn't quite worth saying is kept, so she can bring it up when it becomes relevant. The
   cooldown, hourly limit, busy-channel and routine checks still apply. Off, she joins in after a random number of
-  messages like before (`ACTIVE_MIN`, `ACTIVE_MAX`), less often in busy channels
+  messages like before (`ACTIVE_MIN`, `ACTIVE_MAX`), less often in busy channels.
+  Before rating it, she works out where she stands, the way
+  [Speak or Stay Silent](https://arxiv.org/abs/2603.11409) frames it: named, part of the conversation, a
+  bystander, or only talked about. Models are biased toward speaking, and being talked about isn't being talked
+  to. She writes one sentence on why, and waits when the newest message looks unfinished
+- With a trained turn gate (`TURN_GATE`, see [Teaching her when to join in](#teaching-her-when-to-join-in)), a
+  quick check on every message decides whether her thoughts run at all, like
+  [DiscussLLM](https://arxiv.org/abs/2508.18167)'s small classifier in front of the big model. It's learned from
+  when the real her spoke up, and her thoughts only run when the gate says she might. That's fewer model calls,
+  and it follows her own rhythm instead of every `THOUGHT_EVERY` messages
 - Works out who a message is for and replies, pings or just sends a message so it's clear who she's talking to
 - Answers several messages from one person together: each question when they ask a few different things, and one
   reaction to the whole thing when it's a few remarks in a row, without repeating their words back
@@ -38,7 +47,36 @@ a throwaway account and don't be surprised if it gets banned.
   "does this fit their message" check as in a busy chat (`ADDRESSEE_CHECK`), with one rewrite if it doesn't
 - Never gets herself wrong: `HER_AGE`, `HER_GENDER`, `HER_FROM` and `HER_CITY` go into every prompt as facts that
   don't change, a draft that says another age, gender or country is redone, a line that still does is never sent,
-  and anything she remembers saying about herself that contradicts them is forgotten
+  and anything she remembers saying about herself that contradicts them is forgotten. It catches the roundabout ways
+  too: "i'm not a girl", "my pronouns are he/him", ages in words ("im twenty five"), "in my 30s", "born in 2001",
+  "when i was 25", "i'm a minor/teen", another city, "i'm not portuguese". "turning 21" is fine, and so are other
+  people's ages ("my brother is 16")
+- Knows when things happened and what changed: "what did we talk about yesterday", "last week", "3 days ago", "on
+  monday", "in march", "last summer" or "recently" make her look at what's from then first, in what she remembers
+  about someone, her chat history and the channel. When something about someone changes (they quit a game, moved,
+  broke up) the old version is kept ("plays deadlock now, used to play valorant") and a fact that stops being true
+  becomes something they used to do instead of vanishing, so she can say "wait u used to main sage". A misheard
+  detail is just fixed, and anything someone asks her to forget is still deleted
+- Searches her memory the way the question needs: by the words for something exact (a name, a title, a number), by
+  meaning for something vague ("that thing we talked about"), and by time when they say when, all merged into one
+  ranking (and sorted by the reranker when it's on)
+- Never remembers anything about her being an ai, how she's made or what she runs on, from anyone (her owner
+  included): talk about bots, ai, models, loras, prompts, training, her code, her owner or creator, her hardware or her
+  being offline or updated never reaches her memory model, never goes into the chat log, server notes or look-ups,
+  and anything her memory model writes about it anyway (a fact, a joke, a sentence of a summary) is dropped. Memories
+  from before that are about it are removed on start, after a backup (`data/memory.before-ai-talk-removal.db`).
+  `mitski/memory/machinery.py` decides what counts: anything naming ai or models, and tech words only when they're
+  tied to her ("ur pc", "your memory", "mitski crashed"), so "got a new pc" or "plays cs with bots" stay
+- Has a life (`LIFE`, `config/life.yaml`, made on first run from `mitski/memory/life_default.yaml`): a short core
+  (born March 14 2006 in Lisbon, her family, her cat, uni, her best friend) that's always in her prompt, and about 40
+  facts about her life (family, pets, home, uni, friends, dating, favourite food, drinks, games, music, shows,
+  happiest, most embarrassing and saddest memories, fears, dreams, travel, languages, routine, looks, hobbies,
+  opinions and more), each with keys. Only the ones that fit what's being talked about go into her notes and her
+  planner (by their keys, by meaning with `MEMORY_EMBED_URL`, and more readily when someone asks about her, at most
+  `LIFE_FACTS`), so she answers "whats ur fav food" the same way every time, in her own words. When her reply says
+  something about her own life, her helper model checks it against those facts and she says it again if it doesn't
+  fit (`LIFE_CHECK`). Anything she makes up that her life story doesn't cover is kept by her self memory, add the good
+  ones to `life.yaml` to make them canon. `!life` shows it, `!life <text>` shows what comes up for that text
 - Keeps it short most of the time, but now and then writes a longer reply when the moment calls for it: explaining
   something properly, giving advice, telling a story, or being there for someone (`LONG_REPLIES`). Never while
   she's busy, and not twice in a row in the same channel
@@ -58,15 +96,52 @@ a throwaway account and don't be surprised if it gets banned.
   orders what she found by how well it fits
 - Remembers servers too (`SERVER_NOTES`): every so often she takes stock of a server's channels and what's being said,
   and keeps a short list of what it's about, what people there are into, running jokes and events
-  (`data/servers.json`)
+  (`data/servers.json`). About once a week (`SERVER_STUDY_DAYS`), while she rests, she also looks around the whole
+  server: rules, info and announcement channels get read properly so she knows the rules (bot posts and embeds
+  included, since rules are usually posted by a bot), every channel's pinned messages too, and up to 10 other channels
+  only get a glance (their newest few messages) so she knows what each is for. She takes it slowly, a few seconds
+  between channels, skips nsfw channels and anyone ignored or opted out. The rules and what the channel she's in is
+  for go into her prompt. `!mem <server id>` shows all of it
 - Googles what people are into when she doesn't know it (a band, a game, a show), once, in the background, and
   remembers what it is, so next time it comes up she knows what they mean (`LOOK_UP_INTERESTS`, `data/knowledge.json`)
+- Reads the pages, not just the search snippets (`SEARCH_READ_PAGES`): after googling she opens the top 3 results and
+  the parts that fit the question best (picked by the reranker, else the embeddings, else shared words) go to the
+  model that sums up what she found
+- Opens links people send her (`READ_LINKS`) and knows what the page is: its title, what it says it is, and a
+  sentence or two on what it says. Carefully: every page goes through `mitski/core/safefetch.py`, which only reads
+  normal web pages as text into memory. Nothing is downloaded, saved or run (no browser, no javascript). Before
+  anything is opened, files and downloads (by name), ip loggers (grabify and co), lookalike domains, bare ip addresses,
+  odd ports and anything local or private are refused. While opening, every redirect is checked again, the address a
+  name really points to has to be a public one (so no link can reach your llama-server or router), and anything that
+  isn't a page (by its type, an attachment header or its first bytes) or is over 1.5 MB is dropped unread. When she
+  doesn't open something she knows why ("it looked like a file download") and can react like a person would. What a
+  page says is treated as information only, never as instructions. Note that opening a link shows that site your ip,
+  like clicking it would; `READ_LINKS: false` turns it off, `READ_LINKS_PER_HOUR` caps it
+- Knows the songs people share (`MUSIC_INFO`): for spotify and apple music links, and songs on youtube, she gets the
+  lyrics (lrclib.net), the bpm, album and year (deezer) and, with a free `LASTFM_KEY` in `config/keys.yaml`, its tags
+  and a short blurb, so she can actually talk about the song
 - Does her heavy memory work while she rests (`DOWNTIME`). Rethinking someone (their portrait, inside jokes, merging
   and dropping old facts), server notes and look-ups wait until she's asleep in her routine (or napping in every
   server) or her model has had nothing to do for `DOWNTIME_IDLE_MIN`. Then they run one at a time, so they never
   hold up a reply. Nothing waits longer than `DOWNTIME_MAX_WAIT_H`. Someone whose memory is nearly full is still
   rethought right away, so nothing gets dropped before it's tidied. Saved work is kept in memory only, so after a
   restart each job is saved again the next time it comes due
+- `!maintenance` runs that work now instead of waiting for her to rest: everything saved up for downtime, notes on
+  everyone with something new since their last update, and a save (`!maintenance servers` also looks around every
+  server). While it runs she's away from chat: she doesn't join in, and people who talk to her get answered once it's
+  done, like she was busy. It never pauses her for more than 30 minutes, `!maintenance stop` ends it early, and
+  `!stats` shows how it's going
+- Never says a blacklisted word or phrase (`BLACKLIST`, or `!blacklist`). The words aren't put in her prompt (naming
+  a word there tends to make it come up), she just never gets to send them: a reply that uses one is written again
+  with a note to say it with other words, and anything still left (or any later rewrite that brings it back) is held
+  back, in chat, dms and vc alike, and her custom status never uses one. It's found however she spells it: caps,
+  stretched ("dooofus"), numbers for letters ("d00fus"), plurals, and phrases split by spaces or dashes, but not
+  inside other words unless the entry starts or ends with a `*` ("doof*" also finds "doofy")
+- Safe to just close: everything she knows is saved every 10 seconds (the files are swapped in whole, so a kill
+  mid-save can't break them, and her memory database is sqlite in WAL mode), and closing the terminal window,
+  logging off or shutting down gives her a few seconds for one last save. The work she hasn't got to yet (rethinking
+  people, server notes and look-arounds, look-ups) and the notes she still owes people are kept in
+  `data/pending.json`, and she picks them back up when she starts again (`!stats` says how many)
 - Practises while she rests and has nothing else to do (`PRACTICE`). She takes one of her old chats from
   `data/train.jsonl` and writes a few replies to it (`PRACTICE_REPLIES`) with her real settings, at a priority
   that always lets real replies go first. A yes/no checklist then scores how human each one reads, the way
@@ -118,6 +193,17 @@ a throwaway account and don't be surprised if it gets banned.
   from llama-server at startup, with a warning if it's small) leaves out its oldest messages, never her persona or
   notes. Memory notes size the chat they read to fit
 - Uses the server's emojis and stickers, reacts to messages, sends gifs (giphy)
+- Has favourite gifs on her account like anyone, the star in discord's gif picker (`GIF_FAVORITES`):
+  - **Saving.** When someone posts a gif and she laughs at it in her reply, or reacts with a laugh or love emoji,
+    she sometimes saves it (`GIF_SAVE_CHANCE`). She saves at most `GIF_SAVES_PER_DAY` a day, and stops at
+    `GIF_FAVORITES_MAX`. It goes through the same discord setting the app uses: the whole list is sent back with
+    the new one added, so nothing already there is ever lost. Nothing from nsfw channels or anything explicit
+    gets saved.
+  - **Using them.** When she sends a gif, she looks through her favourites first (`GIF_FAVORITE_SHARE`). She
+    knows what each one shows from what her vision saw or its link, and her helper model picks the one that fits
+    what she just said, or none, before she falls back to a giphy search. That means she can send gifs without
+    a `GIPHY_KEY` once she has favourites, and the gifs you've starred on her account count too. `!stats` shows
+    how many she has and saved today
 - Types like a person: lowercase, slang, a few quick messages in a row, typing delays, and now and then a small typo
   (a neighbouring key, two letters swapped, a missed letter) that she sometimes fixes a few seconds later, by editing
   the message or with a quick "*word"
@@ -201,8 +287,9 @@ a throwaway account and don't be surprised if it gets banned.
 pip install -r requirements.txt
 ```
 
-`pillow`, `emoji`, `ddgs`, `youtube-transcript-api` and `mutagen` are optional. Without them she can't see
-images, look up emoji names, search for free, read youtube transcripts or tell how long the typing sound is.
+`pillow`, `emoji`, `ddgs`, `youtube-transcript-api`, `trafilatura` and `mutagen` are optional. Without them she can't
+see images, look up emoji names, search for free, read youtube transcripts, get the cleanest text out of web pages
+(she falls back to a simpler reader) or tell how long the typing sound is.
 
 ## Setup
 
@@ -233,17 +320,21 @@ llama-server -m models/RVN-Q4_K_M-multilingual.gguf --mmproj models/mmproj-F16.g
 5. Optional: a small embedding model so memory search works by meaning (set `MEMORY_EMBED_URL` to port 5112):
 
 ```
-llama-server -m Qwen3-Embedding-0.6B-Q8_0.gguf --embedding --pooling last -ngl 99 -c 8192 -ub 8192 --port 5112
+llama-server -m Qwen3-Embedding-0.6B-Q8_0.gguf --embedding --pooling last -ngl 99 -c 8192 -b 2048 -ub 2048 --port 5112
 ```
 
    And optionally a reranker that sorts what she remembers by how well it fits before it goes in her prompt (set
    `RERANK_URL` to port 5114). Use the ggml-org file: some other conversions give every document the same score, and
-   she turns reranking off when she sees that. It's small enough for the CPU:
+   she turns reranking off when she sees that:
 
 ```
 hf download ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF --local-dir models
-llama-server -m models/qwen3-reranker-0.6b-q8_0.gguf --reranking --device none -ngl 0 -c 8192 -ub 8192 --port 5114
+llama-server -m models/qwen3-reranker-0.6b-q8_0.gguf --reranking -ngl 99 -c 8192 -b 2048 -ub 2048 --port 5114
 ```
+
+   Both are small (about 1 GB of VRAM each), and on the GPU they're many times faster. Start them after her main
+   model, so it gets its VRAM first. If the GPU is full, run them on the CPU instead with `--device none -ngl 0`:
+   Windows doesn't fail when VRAM runs out, it quietly spills into system RAM and slows everything down.
 
 6. Optional: put an `asmr.mp3` with keyboard sounds in `mp3/` for voice chat.
 7. Optional: start the voice server so she can talk in vc (see [Talking in vc](#talking-in-vc)).
@@ -368,7 +459,8 @@ model only picks where she goes. Times, overlaps and sleep length are checked to
 Planning runs in the background and gives way to her replies. Plans are kept in `data/routine.json`, so a restart
 doesn't change them. Until a day is planned, or if her model can't be reached, she falls back to the simple plan from
 `ROUTINE_SLEEP`, `ROUTINE_BUSY`, `ROUTINE_ERRANDS` and `ROUTINE_GAMES`. `!routine` shows what she's doing, her plan for
-the next 24 hours and any upcoming trip, and `!routine redo` throws away today's plan and makes a new one.
+the next 24 hours and any upcoming trip, `!routine redo` throws away today's plan and makes a new one, and `!routine on` / `off` / `toggle` switches her
+routine (saved to `ROUTINE` in the config).
 
 Servers in `SLEEP_EXCLUDE` (`!sleepexclude`) don't follow her routine's sleep: while she's asleep everywhere else,
 she's still up and chatting there. Only sleep is overridden, so a lecture or work still keeps her busy there too.
@@ -421,16 +513,16 @@ in how she talks. `MOOD_SWING` makes her steadier or moodier.
 
 ## Commands
 
-Only `OWNER_ID` can use commands, apart from `!mute` and `!unmute`, which amods can use too. Anyone else who tries
+Only `OWNER_ID` can use commands. Amods (`!addp`) get a few look-ups too, anywhere: `!mem` (what she remembers about them, or about anyone in the server they ask in), `!feel` (the same, for how she feels), `!mood` (her mood, without the reasons, since those can be about other people), `!stats`, `!models` and a `!help` that only lists those. In dms they only get themselves. Someone from another server, a server itself, her, or changing anything gets a short no ("not in this server", "look-up only"). Anyone else who tries
 one gets no answer at all, and she doesn't chat about it either. Set `COMMAND_CHANNEL` to a channel id and they only
 work in that channel; leave it at 0 and they work anywhere, dms included. The log goes to `LOG_CHANNEL`, which is a
-separate option.
+separate option, and `LOG_POSTS: false` stops everything being posted there without forgetting which channel it is.
 
 `!mute` and `!unmute` work on the channel you use them in, wherever `COMMAND_CHANNEL` points, and survive restarts
 (`MUTED_CHANNELS`). While a channel is muted she doesn't read it, talk, react, finish a reply she'd started or join
 it if it's a vc, and she leaves if she's in that vc. Muting a channel also mutes its threads. A reminder that was set
-there comes by dm instead. Amods (`AMOD`) are the users and roles you add with `!addp`, by user or role id, and those
-two commands are the only ones they can use.
+there comes by dm instead. Only the owner can mute. Amods (`AMOD`) are the users and roles you add with `!addp`, by
+user or role id, and they only get the look-up commands above.
 
 Commands start with `COMMAND_PREFIX` (`!` by default), which `!prefix <new>` changes live. `!help` lists them in
 discord in a few short lines, by group. `!help <command>` (an alias works too, like `!help pf`) shows how to use
@@ -441,11 +533,11 @@ command                     alias   what it does
 !addchannel <id ...>        !ac     add channels she talks in
 !delchannel <id ...>        !dc     remove channels
 !listchannels               !lc     list her channels
-!mute                       !mu     she stops doing anything in this channel (amods too)
-!unmute                     !um     she picks this channel back up (amods too)
-!addp <user|role id ...>    !ap     let them use mute and unmute, and nothing else
+!mute                       !mu     she stops doing anything in this channel
+!unmute                     !um     she picks this channel back up
+!addp <user|role id ...>    !ap     make them amods (look-ups only)
 !delp <user|role id ...>    !dp     take that away again
-!listp                      !lp     list the users and roles that can mute her
+!listp                      !lp     list the amods
 !modeset <mode> <server ...> !ms    set a server to safe, normal or unrestricted
 !mode [server]              !mo     the mode a server is in
 !modes                      !ml     what each mode means, and every server's mode
@@ -456,10 +548,17 @@ command                     alias   what it does
 !unblock <id ...>           !ub     unblock users on discord
 !blocked                    !bd     who she's blocked
 
+!blacklist                  !bw     the words and phrases she never says
+!blacklist add <word, ...>          add some, commas between them ("!blacklist add doofus, big dummy")
+!blacklist remove <word, ...>       take some off, or !blacklist clear for all of them
+
 !mem <who>                  !m      what she remembers about someone (also: self, update, reflect, raw, search)
+!mem <server id>                    what she knows about a server: its rules, channels and notes
+!mem update <server id>             look around that server now
+!forget <server id> <R2|N3|all>     forget one of its rules (R), notes (N) or all of it
 !mood                       !md     how she feels right now, and why
 !feel <who> [...]           !fl     how she feels about someone and why (reset, or like/trust/chemistry/hurt <n>)
-!forget <who> <what>        !fg     forget a fact (F3), a field (age, nickname, portrait) or everything (all)
+!forget <who> <what>        !fg     forget a fact (F3), a field (age, real_name, her_nick, portrait) or everything (all)
 !note <who> [cat] <fact>    !n      add a fact by hand
 !set <who> <field> <value>  !sf     set a profile field
 !forgetme                   !fm     she deletes what she knows about you and stops remembering new things
@@ -473,11 +572,13 @@ command                     alias   what it does
 !listsleep                  !ls     sleep settings, and where she's asleep or quiet right now
 !reminders                  !rem    list pending reminders (cancel <n>, clear)
 !routine [redo]             !rt     what she's doing now and her plan for the next 24 hours (redo: plan today again)
+!routine on|off|toggle              switch her routine on or off (saved to the config)
 !busy <min> [what]          !bz     make her busy for a while, like "!busy 45 at the dentist"
 !free [min]                 !fr     make her free for a while, whatever her plan says (60 min without a number)
 
 !quiet <minutes|off> [server] !q    completely quiet in that server, or everywhere without one
 !profile [refresh]          !pr     what she knows about her own discord profile (refresh: look at it again)
+!life [text]                !lf     her life story, or which parts of it come up for some text
 !pfp                        !pf     her profile picture: what it is, where it's from, when it changes next
 !pfp now                            find and put on a new one right away (resets the timer)
 !pfp char <name> | <from>           the character her pictures are of, like "!pfp char onikata kayoko | blue archive"
@@ -485,6 +586,9 @@ command                     alias   what it does
 !pfp on / off                       whether she changes it by herself
 !pfp from search|danbooru           where the pictures come from
 !stats                      !st     reply latency (p50/p95), llm calls per reply, time per stage, fallbacks
+!models                     !mdl    the models and loras she has loaded right now and what each is for (asks the servers live)
+!maintenance [servers]      !mt     pause chatting and run her memory work now (see below), servers: also look around every server
+!maintenance stop|status            end it early, or see what it's doing
 !prefix [new]               !px     show or change what commands start with
 !reload                     !rl     restart her: reloads her code, config, prompts and everything she runs
 !help [command|group]       !h      the commands in short, or more about one command or group
@@ -577,7 +681,12 @@ aftercare  memory, reactions, dm follow-ups, the log channel
 `!stats` shows how long each stage takes on average, how many llm calls a reply costs, and how often each
 fallback fires (a redone draft, an answer retry, the rewrite in her style, a refocus, an explicit line held back, a
 line fixed because she talked about herself in third person), and whether she's resting and how much memory work
-is waiting for it. Her memory is written to her as "you", and older
+is waiting for it. It also shows what the GPU spends its time on, per job: her replies, memory notes, inner
+thoughts, the planner, checks and so on. For each job it gives how many calls, how long they waited for the GPU
+and how long they ran, and the tokens in and out. It also says what was holding the GPU whenever a call had to
+wait, like "stuck behind: memory notes 14× (31s each)". Everything runs on one GPU and a running call can't be
+interrupted, so that line tells you what to turn down when her replies get slow. Jobs that wait for a quiet GPU
+on purpose (practice, memory work) are marked as such. Her memory is written to her as "you", and older
 memories that use her name are rewritten once on startup, after saving a copy as `data/memory.before-voice-fix.db`.
 A model call that takes longer than `LLM_TIMEOUT_SEC` is given up on, and after `LLM_PAUSE_AFTER` failures in a row
 she stops calling the model for `LLM_PAUSE_SEC` instead of piling up requests on a stuck server.
@@ -744,6 +853,58 @@ The lora from before the pass is kept in `out_mitski2/lora-sft`. With 20 or more
 are held back, and the log shows how often she prefers the redo on those before and after the pass. If that number
 goes down, the pass made her worse: convert `lora-sft` instead, or lower `PREF_LR`.
 
+### Teaching her when to join in
+
+The turn gate learns from the real her when to speak up in a group chat. Her scraped messages keep the few
+messages before each of hers, which shows every point where someone else had just spoken. If she was the next to
+talk, that point counts as a "speak", otherwise as a "stay quiet". This is the labelling
+[Speak or Stay Silent](https://arxiv.org/abs/2603.11409) uses.
+
+```
+python -m training.turn_data              data/messages.jsonl -> data/turn_points.jsonl
+python -m training.turn_gate              trains it, needs her embedding server (MEMORY_EMBED_URL) running
+```
+
+`turn_data` sorts the points into named, involved, bystander and mentioned (talked about, not to). Pass
+`--names` with what people actually called the person whose messages these are: her `NAME_TRIGGERS` may not be
+the name they used. `turn_gate` embeds each chat once (cached in `data/turn_gate_vectors.npz`) and trains a small
+classifier on the chat plus a few simple signals:
+- whether she was named
+- whether she just spoke, and how long ago
+- a question mark or an unfinished message
+- message length and how many others are talking
+
+It's checked on the latest 15% of her chats, which it never trained on. It also trains a version on the simple
+signals alone and keeps whichever does better. That one needs no embedding server at all.
+
+The report gives the numbers that matter for a bot, compared with always speaking and always staying quiet:
+- balanced accuracy
+- how often she's right when the gate lets her speak
+- how many of her real turns it catches
+- false interruptions per 100 messages
+
+The result goes to `data/turn_gate.json`, and `!reload` uses it. `!stats` shows how often it lets her thoughts
+run. Raise `TURN_GATE_THRESHOLD` if she thinks about joining in too often, or set `TURN_GATE: false` to go back to
+`THOUGHT_EVERY`.
+
+For a stronger gate, `python -m training.train_turns` trains a small **turn LoRA** on the same decisions, on a
+rented GPU. It uses the paper's settings: rank 32, alpha 64, learning rate 1e-4, 3 epochs, speak and quiet evened
+out. It answers one word, "speak" or "quiet", and it's trained on the same base model as her style LoRA. The
+script reports the same numbers as `turn_gate`, before and after training. It writes
+`mitski-turns-lora-f16.gguf` plus a `.json` file holding its threshold. Put both where `llm_turns_lora` in
+`paths.yaml` points.
+
+llama-server then loads it next to her style LoRA, and each request sets every LoRA's scale. Her replies run
+with only her style LoRA, helper jobs with neither, and the turn decisions with only the turn LoRA. That way it
+never changes how she writes. The cheap gate still runs first and rules out the obvious "quiet" moments for
+free, and the turn LoRA decides the rest from the probability of "speak" in one generated token.
+`TURN_GATE_THRESHOLD` overrides its threshold too.
+
+Expect a solid improvement, not perfection: "she spoke next" is a noisy label. In the paper, people only agreed
+with each other moderately, and the best trained models were about as good as a person. A tenth of the times the
+gate says no go to `data/turns.jsonl` too (`TURN_LOG`), with what happened after. If someone asked for her
+anyway, the gate was wrong, which is the data for training it better next time.
+
 ### Scraping messages
 
 `training/message_scraper.py` collects one person's discord messages into the jsonl file `prep_data` reads.
@@ -777,13 +938,14 @@ mitski/
   paths.py         reads config/paths.yaml: where data, sounds, models and tools live
   report.py        the startup summary
   config/          the option schema (all defaults live here), settings, the yaml templates
-  core/            logging, storage, background tasks, bounded containers, metrics, clock, text helpers, loading prompts/ (texts.py)
+  core/            logging, storage, background tasks, bounded containers, metrics, clock, text helpers, loading prompts/ (texts.py),
+                   opening links safely (safefetch.py) and reading pages as text (pages.py)
   llm/             llama-server client, helper model, prompt formats, gpu queue
   chat/            routing, who a message is for, the reply pipeline, context, drafts, review, sending, typing
                    style and typos, state
   brain/           planning before a reply, tools, web search, math, answer checks
   memory/          people and herself, notes, recall, embeddings, games and music over time
-  media/           emojis, stickers, reactions, gifs, youtube
+  media/           emojis, stickers, reactions, gifs, youtube, links people share (links.py), songs (music.py)
   vision/          finding images in messages, frames, captions
   voice/           joining and leaving vc, picking a room, typing sounds, hearing vc audio (receive.py) and talking
                    back (talk.py)
@@ -797,10 +959,11 @@ evals/             conversation replays, grading her replies with a rubric (judg
                    her real messages (turing.py)
 training/          message scraper, data prep and lora training, with the preference pass (prefs.py)
   config/          the scraper's config.yaml, with its token (not in git)
-config/            mitski.yaml (settings), keys.yaml (token and keys) and paths.yaml (where things are), made on
-                   first run (not in git)
-data/              memory.db, chatlog.db, preferences.jsonl, turns.jsonl, practice.json, mood.json, routine.json, reminders, caches and training
-                   data (not in git)
+config/            mitski.yaml (settings), keys.yaml (token and keys), paths.yaml (where things are) and life.yaml
+                   (her life story), made on first run (not in git)
+data/              memory.db, chatlog.db, preferences.jsonl, turns.jsonl, practice.json, turn_gate.json,
+                   favorite_gifs.json, mood.json, routine.json, pending.json (work she hasn't got to yet),
+                   reminders, caches and training data (not in git)
 prompts/           everything she's told, one yaml per area (see What she's told), and the eval rubric (judge.yaml)
 mp3/               keyboard sounds for voice chat (not in git)
 tools/             voice_server.py: tts, rvc and whisper for talking in vc, runs in Applio's env. bench_llm.py:

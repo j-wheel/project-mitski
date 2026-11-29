@@ -85,6 +85,10 @@ class Sender(Component):
             log.warning("held back %d line(s) that got her own age, gender or country wrong: %s", len(wrong), wrong)
             Metrics.event("out of character held back")
             lines = [ln for ln in lines if ln not in wrong]
+        clean = self.app.blacklist.clean(lines, str(channel))
+        if len(clean) < len(lines):
+            Metrics.event("blacklisted held back")
+            lines = clean
         kept_targets = []
         if targets and layout == shape.THREADED:
             for text, target in zip(styled, targets, strict=False):

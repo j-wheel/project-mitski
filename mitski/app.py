@@ -1,6 +1,8 @@
 import asyncio
 import random
+import signal
 import sqlite3
+import sys
 
 import aiohttp
 import discord
@@ -12,8 +14,10 @@ from mitski.brain.search import WebSearch
 from mitski.brain.tools import Toolbox
 from mitski.chat.addressing import Addressing
 from mitski.chat.ambient import Ambient
+from mitski.chat.blacklist import Blacklist
 from mitski.chat.context import ContextBuilder
 from mitski.chat.drafts import DraftFilter
+from mitski.chat.gate import TurnGate
 from mitski.chat.messages import MessageView, short_name
 from mitski.chat.pipeline import ReplyPipeline
 from mitski.chat.policy import ContentPolicy
@@ -32,18 +36,24 @@ from mitski.core import logs
 from mitski.core.clock import Clock
 from mitski.core.identity import Identity
 from mitski.core.metrics import Metrics
+from mitski.core.safefetch import SafeFetcher
 from mitski.core.tasks import Background
 from mitski.llm.client import LlamaClient
 from mitski.llm.gpu import GpuLock
 from mitski.llm.helper import HelperModel
 from mitski.media.emojis import Emojis
 from mitski.media.extras import Extras
+from mitski.media.favorites import FavoriteGifs
+from mitski.media.links import LinkReader
+from mitski.media.music import Music
 from mitski.media.reactions import Reactions
 from mitski.media.youtube import YouTube
 from mitski.memory.activity import Tracker
 from mitski.memory.chatlog import ChatLog
 from mitski.memory.downtime import Downtime
 from mitski.memory.knowledge import Knowledge
+from mitski.memory.life import Life
+from mitski.memory.maintenance import Maintenance
 from mitski.memory.memory import Memory
 from mitski.memory.servers import ServerNotes
 from mitski.reminders.scheduler import ReminderScheduler
@@ -67,7 +77,7 @@ from mitski.voice.service import Voice
 
 log = logs.get("app")
 
-SAVE_EVERY = 30
+SAVE_EVERY = 10
 SWEEP_EVERY = 600
 HTTP_TIMEOUT = aiohttp.ClientTimeout(total=120)
 
@@ -89,6 +99,7 @@ class App:
         self.cfg = cfg
         self.client = client or make_client(cfg.PROFILES)
         self.http = None
+        self.loop = None
         self.started = False
         self.reload_requested = False
 
@@ -116,6 +127,7 @@ class App:
         self.addressing = Addressing(self)
         self.ambient = Ambient(self)
         self.thoughts = InnerThoughts(self)
+        self.gate = TurnGate(self)
         self.threads = Threads(self)
         self.turnlog = TurnLog(self)
         self.preferences = Preferences(self)
@@ -125,8 +137,11 @@ class App:
         self.identity = Identity(cfg)
         self.servers = ServerNotes(self)
         self.knowledge = Knowledge(self)
+        self.life = Life(self)
         self.downtime = Downtime(self)
+        self.maintenance = Maintenance(self)
         self.situation = Situation(self)
+        self.blacklist = Blacklist(self)
         self.drafts = DraftFilter(self)
         self.review = DraftReview(self)
         self.sender = Sender(self)
@@ -140,7 +155,11 @@ class App:
         self.emojis = Emojis(self)
         self.reactions = Reactions(self)
         self.extras = Extras(self)
+        self.favorites = FavoriteGifs(self)
         self.youtube = YouTube(self)
+        self.fetcher = SafeFetcher()
+        self.links = LinkReader(self)
+        self.music = Music(self)
         self.vision = Vision(self)
         self.voice = Voice(self)
 
@@ -257,6 +276,7 @@ class App:
             await self._start()
         self.blocking.sync()
         self.dms.accept_pending()
+        self.tasks.spawn(self.favorites.refresh(force=True), name="favorite-gifs")
         if not self.cfg.PROFILES:
             for guild in self.guilds:
                 self.state.known_names[guild.id].update(
@@ -293,23 +313,27 @@ class App:
             ("reminders", self.scheduler.run()),
         ):
             self.tasks.spawn(loop, name=name)
+        self.downtime.restore()
         self.tasks.spawn(self.vision.index_stickers(self._sticker_guilds()), name="sticker-index")
         self.tasks.spawn(self.dms.catch_up(), name="dm-catch-up")
 
     def _load(self):
         self.memory.load()
         self.chatlog.open()
+        self.gate.load()
         self.feelings.load()
         self.custom_status.load()
         self.self_profile.load()
         self.policy.load()
         self.servers.load()
         self.knowledge.load()
+        self.life.load()
         self.ages.load()
         self.owner.load()
         self.away.load(self.owner.data.get("quiet_until", 0))
         self.reminders.load()
         self.emojis.load()
+        self.favorites.load()
         self.vision.load()
         for uid in self.cfg.ignored:
             if self.memory.people.pop(str(uid), None) is not None:
@@ -322,6 +346,7 @@ class App:
         return guilds
 
     async def save(self):
+        self.downtime.persist()
         await self.memory.flush()
         self.feelings.save_if_dirty()
         self.vision.save_if_dirty()
@@ -352,6 +377,7 @@ class App:
             log.warning("saving on shutdown failed", exc_info=True)
         self.memory.db.close()
         self.chatlog.close()
+        await self.fetcher.close()
         if self.http is not None:
             await self.http.close()
 
@@ -360,7 +386,25 @@ class App:
         loop = asyncio.get_running_loop()
         loop.call_later(delay, lambda: loop.create_task(self.client.close()))
 
+    # a last save when the window is closed or the system shuts down. called from another thread, it gets a few
+    # seconds before the process is gone, so it only saves (everything else was already safe on disk)
+    def save_from_thread(self, timeout=4.0):
+        loop = self.loop
+        if loop is None or loop.is_closed() or not self.started:
+            return False
+        try:
+            asyncio.run_coroutine_threadsafe(self.save(), loop).result(timeout)
+            log.info("saved everything before closing")
+            return True
+        except Exception:
+            log.warning("the last save before closing didn't finish", exc_info=True)
+            return False
+
     async def run(self):
+        self.loop = asyncio.get_running_loop()
+        if sys.platform != "win32":
+            for sig in (signal.SIGHUP, signal.SIGTERM):
+                self.loop.add_signal_handler(sig, lambda: self.loop.create_task(self.client.close()))
         async with self.client:
             try:
                 await self.client.start(self.cfg.TOKEN, reconnect=True)

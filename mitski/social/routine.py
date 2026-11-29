@@ -125,9 +125,9 @@ class Routine(Component):
             busy=_span(cfg.ROUTINE_BUSY),
             busy_what=str(cfg.ROUTINE_BUSY_WHAT),
             errands=tuple(cfg.ROUTINE_ERRANDS),
-            errands_per_day=tuple(cfg.ROUTINE_ERRANDS_PER_DAY),
+            errands_per_day=tuple(round(n) for n in cfg.ROUTINE_ERRANDS_PER_DAY),
             games=tuple(cfg.ROUTINE_GAMES),
-            games_per_day=tuple(cfg.ROUTINE_GAMES_PER_DAY),
+            games_per_day=tuple(round(n) for n in cfg.ROUTINE_GAMES_PER_DAY),
         )
         self.planner = LifePlanner(app, on_change=self._replanned)
         self.days = {}
@@ -159,15 +159,23 @@ class Routine(Component):
         if day == self.now().date():
             self.last = ()
 
+    # turned off, she's free right away (the next tick says so and resets her status), turned on, her plan starts again
+    def switch(self, on):
+        self.on = self.cfg.ROUTINE = bool(on)
+        self.forced = None
+        self.free_until = 0.0
+        if on:
+            self.planner.ensure(self.now())
+
     def redo(self):
         if not self.on:
-            return "routine is off, `ROUTINE: true` first"
+            return "routine is off"
         if not self.planner.on:
-            return "her model doesn't plan her days, `ROUTINE_PLANNER: true` first"
+            return "ROUTINE_PLANNER is off"
         now = self.now()
         self.planner.redo(now.date())
         self.planner.ensure(now)
-        return "planning her day again, ask for her routine again in a minute or two"
+        return "replanning today, check again in a minute"
 
     def awake_here(self, guild_id):
         if guild_id is None:

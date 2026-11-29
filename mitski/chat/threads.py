@@ -7,6 +7,7 @@ from mitski.core.collections import BoundedDict
 from mitski.core.component import Component
 from mitski.core.text import cut
 from mitski.core.texts import say, wording
+from mitski.llm import gpu
 
 log = logs.get("threads")
 
@@ -35,6 +36,7 @@ class Threads(Component):
         me = getattr(self.me, "id", None)
         return len({m.author.id for m in msgs if m.author.id != me}) >= BUSY_PEOPLE
 
+    @gpu.as_job("thread links")
     async def link(self, msgs):
         msgs = list(msgs)[-WINDOW:]
         if not self.on or not msgs or not self.busy(msgs):

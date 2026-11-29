@@ -9,6 +9,7 @@ from mitski.core.collections import BoundedDict
 from mitski.core.component import Component
 from mitski.core.text import cut, squash
 from mitski.core.texts import say, wording
+from mitski.llm import gpu
 
 try:
     from youtube_transcript_api import YouTubeTranscriptApi as YTApi
@@ -45,6 +46,7 @@ class YouTube(Component):
             return ""
         return re.sub(r"\s+", " ", text).strip()[: self.cfg.YT_TRANSCRIPT_CHARS]
 
+    @gpu.as_job("youtube")
     async def info(self, vid, want_summary=False):
         info = self.cache.get(vid)
         if info is None:

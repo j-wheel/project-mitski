@@ -6,6 +6,7 @@ from mitski.core.component import Component
 from mitski.core.metrics import Metrics
 from mitski.core.text import cut
 from mitski.core.texts import say, wording
+from mitski.llm import gpu
 
 log = logs.get("review")
 
@@ -13,6 +14,7 @@ log = logs.get("review")
 class DraftReview(Component):
     answered_by = "her"
 
+    @gpu.as_job("answer retry")
     async def answer_all(self, turns, persona, notes, things, channel, others, seen, first):
         asked = " / ".join(f'"{cut(t.text, 120)}"' for t in things)
         must = say("chat.skipped_questions", asked=asked)
@@ -24,6 +26,7 @@ class DraftReview(Component):
         lines = self.app.drafts.tidy(text, channel.id, others)
         return lines if len(lines) > len(first) and not self.app.drafts.problem(lines, seen, channel=channel) else first
 
+    @gpu.as_job("answer matching")
     async def match_answers(self, lines, things):
         n, count = len(things), len(lines)
         schema = {
@@ -71,6 +74,7 @@ class DraftReview(Component):
             for mid, uid in sorted(seen.items())
         ]
 
+    @gpu.as_job("addressee check")
     async def check(self, lines, anchor, msgs, around, always=False):
         pool = sorted({m.id: m for m in list(msgs)[-12:] + list(around) + [anchor]}.values(), key=lambda m: m.id)[-15:]
         if anchor not in pool:
@@ -125,6 +129,7 @@ class DraftReview(Component):
                 return True
         return False
 
+    @gpu.as_job("refocus")
     async def refocus(self, turns, persona, notes, anchor, burst, thought, channel, others, seen):
         name = self.messages.call(anchor.author)
         must = say("chat.refocus", name=name, message=cut(self.app.addressing.burst_text(burst), 240))
@@ -144,6 +149,7 @@ class DraftReview(Component):
             return None
         return lines
 
+    @gpu.as_job("answer retry")
     async def make_her_answer(self, turns, persona, notes, thought, target, msgs, channel, others, seen, first, mode):
         name = self.messages.call(target.author)
         must = say("chat.answer_now", name=name, answer=thought.brief.rstrip("."))

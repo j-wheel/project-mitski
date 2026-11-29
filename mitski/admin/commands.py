@@ -8,11 +8,15 @@ import discord
 import yaml
 
 from mitski.admin import printchat
-from mitski.admin.registry import help_text, parse
+from mitski.admin.registry import AMOD, help_text, parse
+from mitski.chat.blacklist import entries_in
 from mitski.chat.policy import ABOUT_MODES, MODES
 from mitski.config import ConfigError, prefix_problem
 from mitski.core import logs
 from mitski.core.component import Component
+from mitski.core.text import SNOWFLAKE, cut
+from mitski.llm import loaded
+from mitski.memory.maintenance import PAUSE_MAX_MIN
 from mitski.reminders.timing import describe
 from mitski.social.away import ALL
 from mitski.social.feelings import BOUNDS, EVENTS_KEPT, fresh_regard
@@ -22,6 +26,7 @@ log = logs.get("commands")
 CHUNK = 1900
 HOURS = re.compile(r"(?<![\d.])(\d{1,2}(?:\.\d+)?)(?![\d.])")
 SMALL_NUMBER = re.compile(r"(?<!\d)\d{1,6}(?!\d)")
+NUMBERS = re.compile(r"(?<![\w<@#&:])\d+(?!\w)")
 CANCEL_WORDS = re.compile(r"\b(?:cancel|remove|delete|forget)\b")
 MEMORY_COMMANDS = {"mem", "forget", "note", "set"}
 EXPORT_FLAG = re.compile(r"(?:^|\s)--(png|pdf)(?=\s|$)", re.I)
@@ -52,9 +57,9 @@ NO_SLEEP = LiveList(
 MUTED = LiveList("MUTED_CHANNELS", "+ muted in {}", "already muted in {}", "- unmuted in {}", "wasn't muted in {}")
 AMODS = LiveList(
     "AMOD",
-    "+ {} can use mute and unmute",
-    "{} already can use mute and unmute",
-    "- {} can't use mute and unmute anymore",
+    "+ {} is an amod",
+    "{} already is an amod",
+    "- {} isn't an amod anymore",
     "{} wasn't an amod",
 )
 MUTE_COMMANDS = {"mute", "unmute"}
@@ -89,13 +94,9 @@ class AdminCommands(Component):
         where = self.cfg.COMMAND_CHANNEL
         return self.app.owner.is_owner(msg.author) and (not where or msg.channel.id == where)
 
-    def can_mute(self, msg):
+    def is_amod(self, msg):
         author, amod = msg.author, self.cfg.amod
-        return (
-            self.app.owner.is_owner(author)
-            or author.id in amod
-            or any(role.id in amod for role in getattr(author, "roles", None) or ())
-        )
+        return author.id in amod or any(role.id in amod for role in getattr(author, "roles", None) or ())
 
     def guild_label(self, gid):
         g = self.messages.guild(gid)
@@ -131,9 +132,79 @@ class AdminCommands(Component):
         if call is None:
             return False
         call.channel = msg.channel
-        if self.can_mute(msg) if call.name in MUTE_COMMANDS else self.can_use(msg):
+        owner = self.app.owner.is_owner(msg.author)
+        if self.can_use(msg) or (owner and call.name in MUTE_COMMANDS):
             await self._run(call, msg.channel)
+        elif not owner and call.name in AMOD and self.is_amod(msg):
+            await self.reply(msg.channel, "\n".join(await self._as_amod(call, msg.author)))
         return True
+
+    # amods get a few look-up commands: about themselves, or anyone in the server they ask in. no servers, no edits
+    async def _as_amod(self, call, author):
+        if call.name == "help":
+            return [help_text(self.cfg.COMMAND_PREFIX, call.rest, amod=True)]
+        if call.name == "stats":
+            return [
+                self.app.metrics.report(),
+                self.llm.cache_report(),
+                *self.llm.gpu_use.report(),
+                f"{len(self.app.tasks)} background tasks running",
+            ]
+        if call.name == "models":
+            return await loaded.describe(self.app)
+        if call.name == "mood":
+            return [self.app.feelings.report(reasons=False)]
+        words = call.rest.split()
+        if len(words) > 1:
+            return ["look-up only"]
+        uid, problem = (author.id, None) if not words else await self._amod_target(words[0], author, call.channel)
+        if problem:
+            return [problem]
+        memory, you = self.memory, uid == author.id
+        if memory.opted_out(uid):
+            return ["you opted out with forgetme" if you else "they opted out"]
+        d = memory.get(uid)
+        if d is None:
+            return ["nothing on you yet" if you else "nothing on them yet"]
+        if call.name == "feel":
+            return [self.app.feelings.describe_person(d, uid)]
+        return [memory.describe(d)]
+
+    # who an amod asked about: themselves, or someone in the server the command was run in (nobody else in dms)
+    async def _amod_target(self, word, author, channel):
+        word = word.strip()
+        if word.lower() in ("me", "myself"):
+            return author.id, None
+        guild = getattr(channel, "guild", None)
+        if re.fullmatch(r"<@!?\d+>|\d{15,21}", word):
+            uid = int(re.sub(r"\D", "", word))
+        else:
+            found, _d = self.memory.find_person(word.lower())
+            named = getattr(guild, "get_member_named", None)
+            member = named(word) if found is None and named is not None else None
+            uid = int(found) if found is not None else getattr(member, "id", None)
+            if uid is None:
+                return None, f"no one called `{word}`"
+        if uid == author.id:
+            return uid, None
+        if guild is None:
+            return None, "only yourself in dms"
+        if self.me is not None and uid == self.me.id:
+            return None, "not her"
+        if not await self._in_server(guild, uid):
+            return None, "not in this server"
+        return uid, None
+
+    async def _in_server(self, guild, uid):
+        if guild.get_member(uid) is not None:
+            return True
+        fetch = getattr(guild, "fetch_member", None)
+        if fetch is None:
+            return False
+        try:
+            return await fetch(uid) is not None
+        except discord.HTTPException:
+            return False
 
     async def _run(self, call, channel):
         if call.name in MEMORY_COMMANDS:
@@ -145,10 +216,14 @@ class AdminCommands(Component):
         try:
             out = await getattr(self, f"_{call.name}")(call)
         except (OSError, ValueError, yaml.YAMLError, ConfigError) as e:
-            out = [f"changed it for now, but couldn't save it to the config: {e}"]
+            out = [f"changed, but not saved to the config: {e}"]
             log.warning("saving %s failed", call.cmd, exc_info=True)
+        if call.name in NEEDS_IDS:
+            skipped = [n for n in NUMBERS.findall(call.rest) if not SNOWFLAKE.fullmatch(n)]
+            if skipped:
+                out.append(f"skipped {', '.join(f'`{n}`' for n in skipped)} (not discord ids)")
         if call.name in NEEDS_IDS and not call.ids:
-            out.append(f"give me one or more ids, like `{call.cmd} 123456789012345678`")
+            out.append(f"usage: `{call.cmd} <id ...>`")
         elif call.name in NEEDS_IDS:
             log.info("%s %s", call.cmd, " ".join(map(str, call.ids)))
         await self.reply(channel, "\n".join(out))
@@ -191,17 +266,17 @@ class AdminCommands(Component):
         return out
 
     def _not_a_chat_channel(self, cid):
-        return f"`{cid}` is the log channel, she doesn't chat there" if cid == self.cfg.LOG_CHANNEL else None
+        return f"`{cid}` is the log channel" if cid == self.cfg.LOG_CHANNEL else None
 
     def _cant_ignore(self, uid):
         if self.me and uid == self.me.id:
-            return "that's her own id, she has to see her own messages"
+            return "can't ignore herself"
         if self.app.owner.is_owner(uid):
-            return "that's her owner, she can't ignore them"
+            return "can't ignore the owner"
         return None
 
     def _forget_on_ignore(self, uid):
-        return " (and forgot what she knew about them)" if self.forget_user(uid) else ""
+        return " (memory wiped)" if self.forget_user(uid) else ""
 
     def _wake_up(self, gid):
         self.app.away.wake(gid)
@@ -221,13 +296,13 @@ class AdminCommands(Component):
     async def _mute(self, call):
         channel = call.channel
         if getattr(channel, "guild", None) is None:
-            return ["that only works in server channels"]
+            return ["servers only"]
         return self._add(MUTED, self.cfg.muted, [channel.id], self.channel_label, after=lambda _: self._left(channel))
 
     async def _unmute(self, call):
         channel = call.channel
         if getattr(channel, "guild", None) is None:
-            return ["that only works in server channels"]
+            return ["servers only"]
         return self._remove(MUTED, self.cfg.muted, [channel.id], self.channel_label)
 
     async def _modeset(self, call):
@@ -246,7 +321,7 @@ class AdminCommands(Component):
     async def _mode(self, call):
         guild = self.messages.guild(call.ids[0]) if call.ids else getattr(call.channel, "guild", None)
         if guild is None:
-            return ["give me a server id, dms don't have a mode" if not call.ids else f"she isn't in `{call.ids[0]}`"]
+            return [f"usage: `{call.cmd} <server id>`" if not call.ids else f"not in `{call.ids[0]}`"]
         mode = self.app.policy.mode_in(guild)
         return [f"{self.guild_label(guild.id)} is **{mode}**: {ABOUT_MODES[mode]}"]
 
@@ -365,14 +440,14 @@ class AdminCommands(Component):
             return
         target = await self._dm_for(call, who)
         if target is None:
-            await self.reply(channel, f"she doesn't have a dm with `{who}`")
+            await self.reply(channel, f"no dm with `{who}`")
             return
         browser = printchat.find_browser(self.cfg.PRINTCHAT_BROWSER)
         if browser is None:
-            await self.reply(channel, "no chrome or edge found to print it with, set `PRINTCHAT_BROWSER` to one")
+            await self.reply(channel, "no chrome or edge found, set `PRINTCHAT_BROWSER`")
             return
         title, _, slug = printchat.describe(target, self.me)
-        await self.reply(channel, f"printing the dm {title}, this can take a minute..")
+        await self.reply(channel, f"printing {title}...")
         with tempfile.TemporaryDirectory(prefix="printchat-", ignore_cleanup_errors=True) as tmp:
             try:
                 out, count, pictures = await printchat.make(self.app, target, tmp, browser, kind)
@@ -387,9 +462,7 @@ class AdminCommands(Component):
                 keep = self.cfg.paths.data_file("exports") / name
                 keep.parent.mkdir(parents=True, exist_ok=True)
                 keep.write_bytes(out.read_bytes())
-                await self.reply(
-                    channel, f"it's {size}, too big for discord even without pictures. saved it to `{keep}`"
-                )
+                await self.reply(channel, f"{size}, too big for discord. saved to `{keep}`")
                 return
             note = f"{count} messages, {size}" + ("" if pictures else ", without pictures (too big with them)")
             sent = await channel.send(
@@ -438,12 +511,12 @@ class AdminCommands(Component):
             return [f"usage: `{self.cfg.COMMAND_PREFIX}feel <who> [reset | like/trust/chemistry/hurt <number>]`"]
         uid, d = self.memory.find_person(words[0])
         if d is None:
-            return [f"she doesn't know anyone called {words[0]}"]
+            return [f"no one called `{words[0]}`"]
         feelings, rest = self.app.feelings, [w.lower() for w in words[1:]]
         out = []
         if rest[:1] == ["reset"]:
             d["regard"] = fresh_regard()
-            out.append("reset: back to neutral, like she just met them")
+            out.append("reset to neutral")
         elif len(rest) >= 2 and rest[0] in HAND_SET and re.fullmatch(r"-?\d+(\.\d+)?", rest[1]):
             dim = HAND_SET[rest[0]]
             r = feelings.regard(d)
@@ -461,32 +534,91 @@ class AdminCommands(Component):
         return [*out, feelings.describe_person(d, int(uid))]
 
     async def _routine(self, call):
-        if call.rest.strip().lower() in ("redo", "again", "new"):
-            return [self.app.routine.redo()]
-        return [self.app.routine.listing()]
+        routine, word = self.app.routine, call.rest.strip().lower()
+        if word in ("redo", "again", "new"):
+            return [routine.redo()]
+        if word in ("on", "off", "toggle"):
+            on = not routine.on if word == "toggle" else word == "on"
+            if on == routine.on:
+                return [f"routine already {'on' if on else 'off'}"]
+            routine.switch(on)
+            self.cfg.save_value("ROUTINE", on)
+            return [f"routine {'on' if on else 'off'}"]
+        return [routine.listing()]
 
     async def _busy(self, call):
         found = SMALL_NUMBER.search(call.rest)
         minutes = int(found.group(0)) if found else 30
         what = (call.rest[found.end() :] if found else call.rest).strip() or "busy"
         self.app.routine.set_busy(minutes, what)
-        return [f"she's {what} for {minutes} min" if self.app.routine.on else "routine is off, `ROUTINE: true` first"]
+        return [f"{what} for {minutes} min" if self.app.routine.on else "routine is off"]
 
     async def _free(self, call):
         found = SMALL_NUMBER.search(call.rest)
         minutes = int(found.group(0)) if found else 60
         self.app.routine.set_free(minutes)
-        return [f"she's free for {minutes} min, whatever her plan says"]
+        return [f"free for {minutes} min"]
 
     async def _stats(self, call):
         return [
             self.app.metrics.report(),
             self.state.stats(),
             self.llm.cache_report(),
+            *self.llm.gpu_use.report(),
             self.app.downtime.report(),
+            self.app.maintenance.report(),
             self.app.practice.report(),
+            self.app.gate.report(),
+            self.app.favorites.report(),
             f"{len(self.app.tasks)} background tasks running",
         ]
+
+    async def _blacklist(self, call):
+        blacklist = self.app.blacklist
+        word, _, rest = call.rest.strip().partition(" ")
+        verb = word.lower()
+        if verb in ("add", "remove", "rm", "del", "delete", "clear"):
+            entries = entries_in(rest)
+        else:
+            verb, entries = ("add", entries_in(call.rest)) if call.rest.strip() else ("list", [])
+        if verb == "list" or (verb != "clear" and not entries):
+            have = blacklist.entries
+            listed = "\n".join(f"- `{e}`" for e in have) or "empty"
+            usage = f"`{call.cmd} add|remove <word, ...>` · `{call.cmd} clear`"
+            return [f"**blacklist** ({len(have)})\n{listed}\n-# {usage}"]
+        if verb == "clear":
+            gone = blacklist.remove(blacklist.entries)
+            return [f"cleared {len(gone)}" if gone else "already empty"]
+        if verb == "add":
+            added = blacklist.add(entries)
+            already = [e for e in entries if e not in added]
+            return [f"+ `{e}`" for e in added] + [f"`{e}` already on it" for e in already]
+        gone = blacklist.remove(entries)
+        missing = [e for e in entries if e not in gone]
+        return [f"- `{e}`" for e in gone] + [f"`{e}` not on it" for e in missing]
+
+    async def _maintenance(self, call):
+        maintenance, word = self.app.maintenance, call.rest.strip().lower()
+        if word in ("stop", "cancel", "off"):
+            return [maintenance.stop()]
+        if word in ("status", "st") or maintenance.running:
+            return [maintenance.report()]
+        channel = call.channel
+
+        async def report(text):
+            await self.reply(channel, text)
+
+        todo = maintenance.start(report, servers=word in ("servers", "full", "all"))
+        jobs = [
+            f"{todo['waiting']} jobs" if todo["waiting"] else "",
+            f"notes for {len(todo['people'])}" if todo["people"] else "",
+            f"{len(todo['guilds'])} servers" if todo["guilds"] else "",
+        ]
+        listed = ", ".join(j for j in jobs if j) or "nothing queued, just saving"
+        return [f"**maintenance** {listed} · chat paused (max {PAUSE_MAX_MIN} min) · `{call.cmd} stop` to end"]
+
+    async def _models(self, call):
+        return await loaded.describe(self.app)
 
     async def _help(self, call):
         return [help_text(self.cfg.COMMAND_PREFIX, call.rest)]
@@ -495,6 +627,17 @@ class AdminCommands(Component):
         log.info("reloading (%s)", call.cmd)
         self.app.reload_soon()
         return ["meow"]
+
+    async def _life(self, call):
+        life, text = self.app.life, call.rest.strip()
+        if not text:
+            head = f"**life story** {len(life.entries)} facts · `{life.path}`" + ("" if life.on else " · LIFE is off")
+            topics = ", ".join(e.about for e in life.entries)
+            return [head + (f"\n{life.core}" if life.core else "") + (f"\n-# {topics}" if topics else "")]
+        picked = await life.relevant(text)
+        if not picked:
+            return ["nothing in her life story fits that"]
+        return [f"**{e.about}** {cut(e.fact, 200)}" for e in picked]
 
     async def _profile(self, call):
         me = self.app.self_profile
@@ -510,9 +653,7 @@ class AdminCommands(Component):
         if not word:
             return me.report()
         if word in ("now", "change", "new", "next"):
-            await self.reply(
-                call.channel, f"looking for a new picture of {me.character[0] or '...'}, give her a minute"
-            )
+            await self.reply(call.channel, f"finding a new picture of {me.character[0] or '...'}...")
             return [await me.change("asked to", forced=True)]
         if word in ("char", "character"):
             name, bar, source = rest.partition("|")
@@ -525,7 +666,7 @@ class AdminCommands(Component):
                 self.cfg.AVATAR_CHARACTER_SOURCE = source
                 self.cfg.save_value("AVATAR_CHARACTER_SOURCE", source)
             got_name, got_source = me.character
-            return [f"her profile pictures will be {got_name}" + (f" from {got_source}" if got_source else "")]
+            return [f"pfp character: {got_name}" + (f" from {got_source}" if got_source else "")]
         if word == "every":
             try:
                 hours = [float(x) for x in rest.replace(",", " ").split()[:2]]
@@ -538,33 +679,29 @@ class AdminCommands(Component):
             self.cfg.AVATAR_EVERY_H = value
             self.cfg.save_value("AVATAR_EVERY_H", value)
             me.schedule()
-            return [
-                f"she'll change it every {value[0]:g}"
-                + (f" to {value[1]:g}" if value[1] != value[0] else "")
-                + " hours"
-            ]
+            return [f"pfp every {value[0]:g}" + (f"-{value[1]:g}" if value[1] != value[0] else "") + "h"]
         if word in ("on", "off"):
             self.cfg.AVATAR_AUTO = word == "on"
             self.cfg.save_value("AVATAR_AUTO", word == "on")
             if word == "on":
                 me.schedule()
-            return [f"changing her profile picture by herself is {word}"]
+            return [f"auto pfp {word}"]
         if word == "from" and rest.lower() in ("search", "danbooru"):
             self.cfg.AVATAR_FROM = rest.lower()
             self.cfg.save_value("AVATAR_FROM", rest.lower())
-            return [f"her profile pictures come from {rest.lower()} now"]
+            return [f"pfp source: {rest.lower()}"]
         return [f"`{call.cmd} [now | char <name> | <from> | every <h> [max h] | on | off | from search|danbooru]`"]
 
     async def _prefix(self, call):
         new = call.rest.strip()
         if not new:
-            return [f"the prefix is `{self.cfg.COMMAND_PREFIX}`, change it with `{call.cmd} <new>`"]
+            return [f"prefix is `{self.cfg.COMMAND_PREFIX}`"]
         problem = prefix_problem(new)
         if problem:
             return [problem]
         self.cfg.COMMAND_PREFIX = new
         self.cfg.save_value("COMMAND_PREFIX", new)
-        return [f"the prefix is now `{new}`, like `{new}help`"]
+        return [f"prefix set to `{new}`"]
 
     async def _forgetme(self, call):
         return [await self.app.privacy.forget_me(self.app.owner.id)]
@@ -582,7 +719,7 @@ class AdminCommands(Component):
                 self.app.away.unquiet_everywhere()
             else:
                 self.app.away.unquiet(server.id)
-            return [f"she can talk again in {where}"]
+            return [f"unquiet in {where}"]
         mins = int(rest[0]) if rest and rest[0].isdigit() else 30
         self.app.away.quiet(server.id if server is not None else ALL, mins)
-        return [f"completely quiet in {where} for {mins} min"]
+        return [f"quiet in {where} for {mins} min"]

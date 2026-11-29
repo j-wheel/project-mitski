@@ -129,7 +129,10 @@ class NotesMixin:
                 + f["text"]
                 + (" " + label["heard_fact"] if unsure(f) else "")
                 + (" " + fill(label["date"], date=f["when"]) if f.get("when") else "")
+                + "".join(" " + fill(label["was"], old=w["text"]) for w in f.get("was", [])[-1:])
             )
+        if d.get("past"):
+            lines.append(label["past"] + " " + "; ".join(p["text"] for p in d["past"][-5:]))
         if d.get("rel"):
             lines.append(fill(label["rel"], rel=d["rel"]))
         if d.get("pinned"):
@@ -230,6 +233,7 @@ class NotesMixin:
         e = d["episodes"][-1] if d.get("episodes") else None
         return e if e is not None and e.get("sid") == sid else None
 
+    @gpu.as_job("memory notes")
     async def update(self, user, channel):
         gpu.background()
         name = self.name_of(user)
@@ -241,10 +245,13 @@ class NotesMixin:
             msgs = await self.chat_of(user, channel)
             upto = d.get("notes_upto", 0)
             new = [m for m in msgs if m.id > upto][-60:]
+            seen_upto = max((m.id for m in new), default=upto)
+            new = self.machinery.messages(new, self.text_of)
             if not any(m.author.id == user.id for m in new):
                 d["since_notes"], d["heard"], d["disclosed"] = 0, 0, False
+                d["notes_upto"] = max(upto, seen_upto)
                 return
-            earlier = [m for m in msgs if m.id <= upto][-6:]
+            earlier = self.machinery.messages([m for m in msgs if m.id <= upto][-6:], self.text_of)
             me = self.her_id()
 
             aimed = self._aimed(user, earlier + new, me)
@@ -280,6 +287,8 @@ class NotesMixin:
             out = answer.text
             self.last_raw[user.id] = (f"(thought)\n{answer.thought}\n\n(answer)\n" if answer.thought else "") + out
             data = parse_json(out)
+            if isinstance(data, dict):
+                data = self.machinery.scrub(data)
             if data is None:
                 changes = []
                 log.info("%s: the notes model wrote nothing usable: %r", name, cut(re.sub(chr(10), " ", out), 200))
@@ -295,7 +304,7 @@ class NotesMixin:
                 self.fix_own_voice()
             self._expire(d, changes)
             d["since_reflect"] = d.get("since_reflect", 0) + sum(1 for c in changes if not c.startswith("✗"))
-            d["notes_upto"] = max(m.id for m in new)
+            d["notes_upto"] = max(seen_upto, max(m.id for m in new))
             d["since_notes"], d["heard"], d["disclosed"], d["notes_at"] = 0, 0, False, time.time()
             if self._should_reflect(d):
                 downtime = getattr(self.app, "downtime", None)
@@ -303,7 +312,10 @@ class NotesMixin:
                     changes += await self.reflect(d, name)
                 else:
                     downtime.later(
-                        f"reflect-{user.id}", lambda uid=user.id: self.reflect_now(uid), f"rethinking {name}"
+                        f"reflect-{user.id}",
+                        lambda uid=user.id: self.reflect_now(uid),
+                        f"rethinking {name}",
+                        {"kind": "reflect", "uid": user.id},
                     )
             self._evict(d, self.facts_max, changes)
             self._evict(self.own, self.self_max, changes, "S")
@@ -349,12 +361,7 @@ class NotesMixin:
             ):
                 dropped.append(f"age={value} (the quote doesn't say it)")
                 continue
-            if slot == "nickname" and str(value).strip().lower() in {n.lower() for n in names[:1]}:
-                continue
-            if slot == "nickname" and not self._asked_for(value, theirs, her):
-                log.info("ignored nickname %r for %s: they never asked for it", value, names[0] if names else "?")
-                continue
-            self._set_slot(d, slot, value, "asked" if slot == "nickname" else src, changes, quote)
+            self._set_slot(d, slot, value, src, changes, quote)
         for f in data.get("new_facts") or []:
             if not isinstance(f, dict):
                 continue
@@ -390,7 +397,18 @@ class NotesMixin:
                 when = plan_date(f.get("date"))
                 if old is not None and old.get("cat") == "plans" and old.get("when") and not when:
                     old.pop("when")
-                self._update_fact(d, fid, str(f.get("fact", "")), when, changes, "F", names, src, f.get("evidence"))
+                self._update_fact(
+                    d,
+                    fid,
+                    str(f.get("fact", "")),
+                    when,
+                    changes,
+                    "F",
+                    names,
+                    src,
+                    f.get("evidence"),
+                    was_true=f.get("used_to_be_true") is True,
+                )
         for w in data.get("wrong_facts") or []:
             fid, quote = (w.get("id"), w.get("evidence")) if isinstance(w, dict) else (w, None)
             if not str(fid).lstrip("F").isdigit():
@@ -399,12 +417,12 @@ class NotesMixin:
             if source(quote, allow=("them",)) is None:
                 dropped.append(f"forget F{fid}")
                 continue
-            self._forget_fact(d, fid, changes, "F", f"they said: {cut(clean_fact(quote), 60)}")
+            why = w.get("why") if isinstance(w, dict) else None
+            self._forget_fact(d, fid, changes, "F", f"they said: {cut(clean_fact(quote), 60)}", past=why == "outdated")
         nick = clean_name(data.get("her_nickname_for_them"))
         if (
             nick
             and nick.lower() not in {n.lower() for n in names[:1]}
-            and "nickname" not in d["slots"]
             and nick.lower() not in PET_NAMES
             and nick.lower() != (her or "").lower()
             and (
@@ -512,6 +530,7 @@ class NotesMixin:
         finally:
             self.running.discard(int(uid))
 
+    @gpu.as_job("reflection")
     async def reflect(self, d, name):
         gpu.background()
         her = self.her_name()
@@ -598,6 +617,8 @@ class NotesMixin:
         finally:
             self.reflecting.discard(id(d))
         data = parse_json(out)
+        if isinstance(data, dict):
+            data = self.machinery.scrub(data)
         if not data:
             log.info("%s: reflecting gave nothing usable", name)
             return []

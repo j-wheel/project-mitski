@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from mitski.core.text import snowflakes
 
@@ -18,18 +18,16 @@ GROUPS = (
             Command("addchannel", ("ac", "addchannels"), "<id ...>", "add channels she talks in"),
             Command("delchannel", ("dc", "delchannels", "removechannel"), "<id ...>", "remove channels she talks in"),
             Command("listchannels", ("lc", "listchannel", "channels"), "", "list her channels"),
-            Command("mute", ("mu",), "", "she stops doing anything in this channel (amods can use this too)"),
-            Command("unmute", ("um",), "", "she picks this channel back up (amods can use this too)"),
+            Command("mute", ("mu",), "", "she stops doing anything in this channel"),
+            Command("unmute", ("um",), "", "she picks this channel back up"),
         ),
     ),
     (
         "amods",
         (
-            Command(
-                "addp", ("ap", "addamod"), "<user or role id ...>", "let them use mute and unmute, and nothing else"
-            ),
+            Command("addp", ("ap", "addamod"), "<user or role id ...>", "make them amods (look-ups only)"),
             Command("delp", ("dp", "delamod", "removep"), "<user or role id ...>", "take that away again"),
-            Command("listp", ("lp", "listamod", "amods"), "", "list the users and roles that can mute her"),
+            Command("listp", ("lp", "listamod", "amods"), "", "list the amods"),
         ),
     ),
     (
@@ -59,9 +57,17 @@ GROUPS = (
     (
         "memory",
         (
-            Command("mem", ("m",), "<who>", "what she remembers (also: self, update, reflect, raw, search)"),
             Command(
-                "forget", ("fg",), "<who> <what>", "forget a fact (F3), a field (age, portrait) or everything (all)"
+                "mem",
+                ("m", "memory"),
+                "<who|server id>",
+                "what she knows about someone or a server (also: self, update, reflect, raw, search)",
+            ),
+            Command(
+                "forget",
+                ("fg",),
+                "<who|server id> <what>",
+                "forget a fact (F3), field (age), all, or a server rule (R2) / note (N3)",
             ),
             Command("note", ("n",), "<who> [cat] <fact>", "add a fact by hand"),
             Command("set", ("sf",), "<who> <field> <value>", "set a profile field"),
@@ -104,14 +110,25 @@ GROUPS = (
         ),
     ),
     (
+        "words",
+        (
+            Command(
+                "blacklist",
+                ("bw", "badwords"),
+                "[add|remove|clear] [word, phrase ...]",
+                "words she never says (comma-separated, * at an end matches inside words)",
+            ),
+        ),
+    ),
+    (
         "her day",
         (
             Command("reminders", ("rem",), "[cancel <n>|clear]", "list or cancel pending reminders"),
             Command(
                 "routine",
                 ("rt",),
-                "[redo]",
-                "what she's doing now and her plan for the next 24 hours (redo: plan again)",
+                "[redo|on|off|toggle]",
+                "what she's doing and her next 24h (redo: replan, on/off/toggle: switch it)",
             ),
             Command("busy", ("bz",), "<min> [what]", "make her busy for a while"),
             Command("free", ("fr",), "[min]", "make her free for a while, whatever her plan says"),
@@ -123,6 +140,7 @@ GROUPS = (
             Command(
                 "profile", ("pr",), "[refresh]", "what she knows about her own discord profile (refresh: look again)"
             ),
+            Command("life", ("lf",), "[text]", "her life story, or which parts of it come up for some text"),
             Command(
                 "pfp",
                 ("pf", "avatar"),
@@ -135,8 +153,20 @@ GROUPS = (
         "bot",
         (
             Command("stats", ("st",), "", "reply latency, llm calls per reply, time per stage, fallbacks"),
+            Command(
+                "maintenance",
+                ("mt", "maint"),
+                "[servers|stop|status]",
+                "pause chat and run queued memory work now (servers: also look around every server)",
+            ),
+            Command(
+                "models",
+                ("mdl", "loaded"),
+                "",
+                "the models and loras she has loaded right now, what each is for, and the servers they run on",
+            ),
             Command("prefix", ("px", "setprefix"), "[new]", "show or change what commands start with"),
-            Command("reload", ("rl", "restart"), "", "restart her: reloads her code, config, prompts and services"),
+            Command("reload", ("r", "restart"), "", "restart her: reloads her code, config, prompts and services"),
             Command("help", ("h", "commands"), "[command]", "the list of commands, or more about one of them"),
         ),
     ),
@@ -183,18 +213,46 @@ def _details(c, prefix):
     return f"{_usage(c, prefix)}\n{c.about}" + (f"\n-# also {aliases}" if aliases else "")
 
 
-def help_text(prefix, topic=""):
+# what amods can use, and how those commands read for them (themselves, or people in the server they ask in)
+AMOD = {
+    "mem": ("[who]", "what she remembers about you, or someone in this server"),
+    "feel": ("[who]", "how she feels about you, or someone in this server"),
+    "mood": ("", "how she feels right now"),
+    "stats": None,
+    "models": None,
+    "help": None,
+}
+
+
+def _groups(amod):
+    if not amod:
+        return GROUPS
+    out = []
+    for title, commands in GROUPS:
+        mine = []
+        for c in commands:
+            if c.name in AMOD:
+                view = AMOD[c.name]
+                mine.append(replace(c, args=view[0], about=view[1]) if view else c)
+        if mine:
+            out.append((title, tuple(mine)))
+    return tuple(out)
+
+
+def help_text(prefix, topic="", amod=False):
+    groups = _groups(amod)
     word = (topic or "").strip().lower()
     word = word[len(prefix) :] if prefix and word.startswith(prefix.lower()) else word
     if not word:
         lines = [f"**commands** · `{prefix}help <command>` for more"]
-        for title, commands in GROUPS:
+        for title, commands in groups:
             lines.append(f"**{title}** " + " ".join(f"`{c.name}`" for c in commands))
         return "\n".join(lines)
-    for title, commands in GROUPS:
+    for title, commands in groups:
         if word == title:
             return f"**{title}**\n" + "\n".join(f"{_usage(c, prefix)} {c.about}" for c in commands)
     name = PHRASES.get(word) or LOOKUP.get(word)
-    if name is None:
+    found = {c.name: c for _title, commands in groups for c in commands}
+    if name not in found:
         return f"no command called `{word}`, `{prefix}help` lists them"
-    return _details(COMMANDS[name], prefix)
+    return _details(found[name], prefix)

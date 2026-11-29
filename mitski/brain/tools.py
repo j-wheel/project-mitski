@@ -8,6 +8,7 @@ from mitski.chat.messages import short_name
 from mitski.core.component import Component
 from mitski.core.text import cut
 from mitski.core.texts import say, wording
+from mitski.memory.when import inside, window
 
 GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -192,11 +193,14 @@ class Toolbox(Component):
             for n in self.memory._names_of(d):
                 people[str(n).lower()] = d
         old = [m for m in await self.app.context.history(channel, 400) if m.id not in seen]
+        span = window(what, self.app.clock.now())
         scored = []
         for m in old:
             text = self.messages.text(m)
             author = (self.memory.call_name(m.author) or short_name(m.author)).lower()
             score = len(want & keywords(text)) + (1.5 if author in want or short_name(m.author).lower() in want else 0)
+            if score and span is not None and inside(m.created_at.timestamp(), span):
+                score += 2
             if score >= 1:
                 scored.append((score, m))
         if not scored:

@@ -19,7 +19,7 @@ def test_one_command_shows_how_to_use_it_and_its_aliases():
 
 def test_a_group_lists_its_commands_with_what_they_do():
     text = help_text("!", "memory")
-    assert text.startswith("**memory**") and "`!forget <who> <what>` forget a fact" in text
+    assert text.startswith("**memory**") and "`!forget <who|server id> <what>` forget a fact" in text
 
 
 def test_an_unknown_command_says_so():

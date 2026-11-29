@@ -16,7 +16,7 @@ DEFAULT_IDENTITY = wording("persona.identity")
 LIVE_LISTS = {
     "CHANNELS": "channel ids she talks in (!addchannel / !delchannel / !listchannels change this live)",
     "MUTED_CHANNELS": "channel ids she's muted in: she doesn't read, talk, react or do anything there (!mute / !unmute change this live)",
-    "AMOD": "user and role ids that can use !mute and !unmute, and no other commands (!addp / !delp / !listp change this live)",
+    "AMOD": "user and role ids that can use the look-up commands (!mem, !feel, !mood, !stats, !models, !help) about anyone in the server they ask in, and nothing else (!addp / !delp / !listp change this live)",
     "IGNORE_USERS": "user ids she ignores completely (!ignoreuser / !unignoreuser / !listusers change this live)",
     "SLEEP_EXCLUDE": "server ids where she never goes to sleep by herself, and where her routine's sleep doesn't count "
     "either (!sleepexclude / !sleepinclude change this live)",
@@ -39,6 +39,28 @@ def prefix_problem(prefix):
     if prefix.isalnum():
         return "the prefix needs a symbol in it, otherwise normal chat gets read as commands"
     return None
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def is_range(default):
+    return isinstance(default, list) and len(default) == 2 and all(_number(v) for v in default)
+
+
+# a [min, max] setting: 1 or [1] means always 1, [1, 3] anything from 1 to 3, the wrong way round gets swapped
+def as_range(key, raw, default):
+    values = list(raw) if isinstance(raw, (list, tuple)) else [raw]
+    try:
+        numbers = [float(v) if isinstance(default[0], float) or isinstance(v, float) else int(v) for v in values[:2]]
+    except (TypeError, ValueError):
+        numbers = []
+    if not numbers:
+        log.warning("%s: %r isn't a [min, max] range, using the default %r", key, raw, default)
+        return list(default)
+    low, high = (numbers[0], numbers[0]) if len(numbers) == 1 else sorted(numbers)
+    return [low, high]
 
 
 def coerce(key, raw):
@@ -67,6 +89,8 @@ def coerce(key, raw):
             return int(raw)
         if isinstance(default, float):
             return float(raw)
+        if is_range(default):
+            return as_range(key, raw, default)
         if isinstance(default, list):
             return list(raw) if isinstance(raw, (list, tuple)) else [raw]
         if isinstance(default, str):

@@ -1,3 +1,4 @@
+import datetime as dt
 import re
 
 from mitski.core.texts import say, wording
@@ -77,6 +78,69 @@ MALE_SELF = re.compile(
 FEMALE_SELF = re.compile(
     rf"\b(?:{ME}\s+(?:a\s+)?(?:girl|woman|female|mom|mother|wife|girlfriend|gf)\b|as a (?:girl|woman)\b)", re.I
 )
+NOT_FEMALE = re.compile(rf"\b{ME}\s+not\s+(?:even\s+|really\s+)?(?:a\s+)?(?:girl|woman|female)\b", re.I)
+NOT_MALE = re.compile(rf"\b{ME}\s+not\s+(?:even\s+|really\s+)?(?:a\s+)?(?:guy|boy|man|male|dude)\b", re.I)
+PRONOUNS = re.compile(r"\bmy pronouns (?:are|r|is)\s+(he|she|they)\b", re.I)
+# a 20 year old isn't a teen or a minor, and doesn't remember being 25
+YOUNGER = re.compile(
+    rf"\b{ME}\s+(?:only\s+|just\s+|still\s+)?(?:a\s+)?(minor|underage|teen|teenager|kid|child)\b", re.I
+)
+DECADE = re.compile(
+    rf"\b{ME}\s+in\s+my\s+(?:early\s+|late\s+|mid\s+)?(teens|twenties|20s|thirties|30s|forties|40s|fifties|50s)\b", re.I
+)
+DECADES = {"teens": 10, "twenties": 20, "20s": 20, "thirties": 30, "30s": 30, "forties": 40, "40s": 40}
+DECADES |= {"fifties": 50, "50s": 50}
+BORN = re.compile(r"\b(?:i was|i'?m|im|i got)\s+born\s+in\s+((?:19|20)\d\d)\b", re.I)
+BACK_THEN = re.compile(
+    r"\b(?:when i was|back when i was|since i was|i was)\s+(\d{1,2})(?:\s*(?:yo|years?\s+old))?\b", re.I
+)
+FUTURE = re.compile(r"^(?:turning|i'?ll be|ill be)\b", re.I)
+# an age that's hers: "i", "im" or "me" just before it, not someone else's ("tiago is 16 years old")
+SELF_BEFORE = re.compile(r"\b(?:i|im|i'm|i am|me|myself)\b[^.!?]*$", re.I)
+SOMEONE_ELSE = re.compile(r"\b(?:he|she|they|his|her|their|is|are|my\s+\w+)\b", re.I)
+ONES = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+TEENS = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50}
+NUMBER_WORDS = {w: 10 + i for i, w in enumerate(TEENS)}
+for _tens, _n in TENS.items():
+    NUMBER_WORDS[_tens] = _n
+    for _i, _one in enumerate(ONES, 1):
+        NUMBER_WORDS[f"{_tens} {_one}"] = NUMBER_WORDS[f"{_tens}-{_one}"] = NUMBER_WORDS[f"{_tens}{_one}"] = _n + _i
+_SPELLED = "|".join(sorted((re.escape(w) for w in NUMBER_WORDS), key=len, reverse=True))
+AGE_SPELLED = re.compile(
+    rf"\b(?:{ME}|i turned|i just turned|turning|i'?ll be|ill be)\s+(?:only\s+|just\s+|literally\s+|actually\s+)?"
+    rf"({_SPELLED})(?:\s*(?:yo|y/o|years?(?:\s+old)?))?"
+    r"(?=\s*(?:$|[!?.,)~]|\b(?:btw|lol|lmao|rn|now|too|tho|haha|and|but|so|actually|already|yo|y/o|years?)\b))",
+    re.I,
+)
+CITIES = {
+    "lisbon": "lisbon",
+    "lisboa": "lisbon",
+    "porto": "porto",
+    "oporto": "porto",
+    "braga": "braga",
+    "coimbra": "coimbra",
+    "faro": "faro",
+    "aveiro": "aveiro",
+    "madrid": "madrid",
+    "barcelona": "barcelona",
+    "paris": "paris",
+    "london": "london",
+    "berlin": "berlin",
+    "rome": "rome",
+    "amsterdam": "amsterdam",
+    "new york": "new york",
+    "nyc": "new york",
+    "los angeles": "los angeles",
+    "toronto": "toronto",
+    "tokyo": "tokyo",
+    "sao paulo": "sao paulo",
+    "são paulo": "sao paulo",
+    "rio": "rio",
+}
+CITY = "|".join(sorted((re.escape(c) for c in CITIES), key=len, reverse=True))
+LIVES_IN = re.compile(rf"\b(?:i live in|i'?m from|im from|i grew up in|i was born in)\s+({CITY})\b", re.I)
+NOT_FROM = re.compile(rf"\b{ME}\s+not\s+(?:even\s+)?(?:from\s+)?({NATION})\b", re.I)
 
 
 class Identity:
@@ -119,18 +183,66 @@ class Identity:
 
     def wrong(self, text):
         text = text or ""
-        if self.age:
-            for m in list(AGE.finditer(text)) + list(AGE_WORDS.finditer(text)):
-                n = int(m.group(1))
-                if 10 <= n <= 60 and n != self.age:
+        return self._wrong_age(text) or self._wrong_gender(text) or self._wrong_place(text)
+
+    def _wrong_age(self, text):
+        if not self.age:
+            return None
+        for pattern in (AGE, AGE_SPELLED):
+            for m in pattern.finditer(text):
+                said = m.group(1).lower()
+                n = int(said) if said.isdigit() else NUMBER_WORDS.get(said, 0)
+                okay = {self.age, self.age + 1} if FUTURE.match(m.group(0)) else {self.age}
+                if 10 <= n <= 60 and n not in okay:
                     return f"says she's {n}"
-        if self.female and MALE_SELF.search(text):
-            return "says she's male"
-        if self.male and FEMALE_SELF.search(text):
-            return "says she's female"
+        for m in AGE_WORDS.finditer(text):
+            n, before = int(m.group(1)), text[max(0, m.start() - 25) : m.start()]
+            mine = not before.strip(" -~*_(") or (SELF_BEFORE.search(before) and not SOMEONE_ELSE.search(before))
+            if 10 <= n <= 60 and n != self.age and mine and not BACK_THEN.search(before + m.group(0)):
+                return f"says she's {n}"
+        for m in BACK_THEN.finditer(text):
+            if 10 <= int(m.group(1)) <= 60 and int(m.group(1)) > self.age:
+                return f"says she was {m.group(1)}"
+        if self.age >= 18:
+            m = YOUNGER.search(text)
+            if m:
+                return f"says she's a {m.group(1).lower()}"
+        m = DECADE.search(text)
+        if m and DECADES[m.group(1).lower()] != self.age // 10 * 10:
+            return f"says she's in her {m.group(1).lower()}"
+        m = BORN.search(text)
+        if m and int(m.group(1)) not in self.birth_years():
+            return f"says she was born in {m.group(1)}"
+        return None
+
+    def birth_years(self):
+        year = dt.date.today().year
+        return {year - self.age, year - self.age - 1}
+
+    def _wrong_gender(self, text):
+        if self.female and (MALE_SELF.search(text) or NOT_FEMALE.search(text)):
+            return "says she's not a girl"
+        if self.male and (FEMALE_SELF.search(text) or NOT_MALE.search(text)):
+            return "says she's not a guy"
+        m = PRONOUNS.search(text)
+        if m:
+            said = m.group(1).lower()
+            if (self.female and said != "she") or (self.male and said != "he"):
+                return f"says her pronouns are {said}"
+        return None
+
+    def _wrong_place(self, text):
         if self.country:
             for pattern in (FROM, NATIONALITY):
                 m = pattern.search(text)
                 if m and WORD_TO_COUNTRY.get(m.group(1).lower(), self.country) != self.country:
                     return f"says she's from {m.group(1)}"
+            m = NOT_FROM.search(text)
+            if m and WORD_TO_COUNTRY.get(m.group(1).lower()) == self.country:
+                return f"says she's not {m.group(1)}"
+        home = CITIES.get(self.city.lower(), self.city.lower())
+        if home:
+            m = LIVES_IN.search(text)
+            if m and CITIES.get(m.group(1).lower()) != home:
+                return f"says she lives in {m.group(1)}"
         return None

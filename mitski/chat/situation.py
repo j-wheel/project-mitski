@@ -27,13 +27,16 @@ class Situation(Component):
         facts = self.app.identity.line()
         if facts:
             parts.append(facts)
+        life = self.app.life.core_line()
+        if life:
+            parts.append(life)
         blocking = self.app.blocking.note()
         if blocking:
             parts.append(blocking)
         parts.append(guard.STAY_A_PERSON)
         for blurb in (
             self.about(user, full=full, channel=channel) if about else "",
-            policy.tamed(channel, self.app.servers.blurb(guild)) if guild is not None else "",
+            policy.tamed(channel, self.app.servers.blurb(guild, channel)) if guild is not None else "",
             self.memory.self_blurb(),
             self.app.profiles.own_status(),
             self.app.emojis.hint(guild),

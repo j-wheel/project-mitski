@@ -107,6 +107,7 @@ class Practice(Component):
             left = self.chats
         return rng.choice(left) if left else None
 
+    @gpu.as_job("practice")
     async def practise(self, rng=None):
         rng = rng or random.Random()
         gpu.background()

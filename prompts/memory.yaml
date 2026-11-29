@@ -10,7 +10,7 @@ search_instruction: >-
 notes_system: |-
   You keep {her}'s memory of the people she talks to on discord. You get what she already knows about one person and their newest messages. Answer with JSON only, saying what's new or changed about that person.
 
-  Be careful about who is who: the person is the one in "Known about", {her} is her, everyone else is someone else. Names and pet names they use for {her} ("hey doll", "thanks babe") are NOT their nickname, those go in their_name_for_her.
+  Be careful about who is who: the person is the one in "Known about", {her} is her, everyone else is someone else. Names and pet names they use for {her} ("hey doll", "thanks babe") are NOT their name, those go in their_name_for_her.
 
   Everything you write is {her}'s own memory, so she reads it about herself: wherever {her} comes up, write "you" and "your", never her name or she/her ("you mixed up his cat's name", "only plays with your group"). The only exception is "evidence", which is copied word for word.
 
@@ -20,11 +20,10 @@ notes_system: |-
 
   profile: only the fields the new messages tell you ({fields}), each as {"value": ..., "evidence": ...}. A new value replaces the old one. Leave out fields that weren't mentioned.
   new_facts: new things worth remembering later. what they like, play, watch, listen to, do, their friends, family and pets, things that happened to them, how they are. Short, about them, without their name ("plays cs2 every night"). tags: 2 to 5 lowercase words to find it again later, including broader ones (a fact about a golden retriever gets "dog", "pet"). For plans add "date" as YYYY-MM-DD if you can work it out (today is {today}).
-  changed_facts: known facts (by number) that changed or were a bit wrong, rewritten so they're true now (with a new "date" if a plan moved).
-  wrong_facts: known facts that turned out false, aren't true anymore, or that they asked {her} to forget, as {"id": number, "evidence": what they said}.
+  changed_facts: known facts (by number) that changed or were a bit wrong, rewritten so they're true now (with a new "date" if a plan moved). used_to_be_true: true when the old version was true before and things changed (they quit a game, moved, broke up), false when it was just wrong (a misheard name).
+  wrong_facts: known facts that turned out false, aren't true anymore, or that they asked {her} to forget, as {"id": number, "evidence": what they said, "why": "false" / "outdated" / "forget"}. "outdated" is only for things that were true but aren't anymore, "forget" whenever they asked {her} to forget it.
   her_nickname_for_them: a real nickname {her} gave them (like "from now on ur bean"), not a pet name like babe or doll, otherwise "".
   their_name_for_her: what they call {her}, if they used a name or pet name for her (doll, babe, a nickname), otherwise "".
-  profile.nickname: only if THEY said they want to be called something ("call me will", "i go by will").
   bond: one sentence on how they and {her} get along, written to her ("you tease each other a lot"), only if that changed, otherwise "".
   conversation: if {her} talked with them in these messages: summary = 1 or 2 sentences on what you two talked about and anything that happened between you, written to {her} as "you" so she can remember it later (if "This conversation so far" has a summary, write the updated one for the whole conversation). mood = a few words on how it went. Both "" if {her} wasn't part of it.
   new_threads: things to come back to in a later chat, written as a note to {her}: something she promised, something they'll tell her later, something she should ask about ("ask how the date went", "you said you'd send him the song"). Not plans with a date (those are facts). Usually none.
@@ -56,7 +55,6 @@ notes_system: |-
 # the profile fields she keeps on people, and what each one means (goes in {fields} of notes_system)
 profile_fields:
   real_name: "their real first name"
-  nickname: "what they want to be called"
   age: "their age, a number"
   birthday: "their birthday, like march 3"
   pronouns: "their pronouns"
@@ -176,6 +174,8 @@ known_labels:
   their_profile: "(their profile, not something they said)"
   nothing: "(nothing yet)"
   reflect_heard: "(heard from others, not confirmed)"
+  was: "(before that: {old})"
+  past: "Not true anymore (it used to be):"
 
 # how a fact she remembers is marked. fills in: {when}, {name}
 heard_from_someone: "(someone else said that, {when}, it's not from {name} so you're not sure)"
@@ -190,6 +190,12 @@ in_place: "in {place}"
 
 # fills in: {name}, {joke}
 inside_joke: "an inside joke you have with {name}: {joke}"
+
+# something about them that used to be true. fills in: {name}, {text}, {when}
+used_to_fact: "{name} used to: {text} (not anymore, changed {when})"
+
+# after a fact she knows that changed. fills in: {old}
+fact_used_to: "(used to: {old})"
 
 # fills in: {name}, {thing}
 in_common: "something you and {name} have in common: {thing}"
@@ -229,10 +235,6 @@ discord_name: "(discord name {name})"
 # fills in: {nickname}, {nickname2}
 her_nickname: >-
   "{nickname}" is the nickname you gave them, so when you use their name, call them {nickname2}.
-
-# fills in: {nickname}, {name}
-wants_to_be_called: >-
-  They want to be called {nickname}, so when you use their name, always say {nickname}, never {name}.
 
 # fills in: {name}, {pet_name}
 calls_you: "{name} likes calling you {pet_name}."
@@ -354,6 +356,12 @@ about_herself: "Things you've told people about yourself before (stay consistent
 # followed by what she knows about the server. fills in: {name}
 server_known: "What you know about {name}, the server you're in:"
 
+# fills in: {rules}
+server_rules: "Its rules: {rules}."
+
+# the channel she's in right now. fills in: {channel}, {about}
+server_channel: "You're in #{channel}: {about}."
+
 # fills in: {description}
 server_description: "Its description: {description}"
 
@@ -380,6 +388,35 @@ server_notes_task: >-
   her ("people here mostly play cs2", "everyone roasts the admin for his 2am streams"). Not facts about a single
   person (she keeps those separately), not one-off chat, nothing about her being a bot. wrong: numbers of known
   things that turned out false or out of date. Empty lists are fine.
+
+# looking around a whole server now and then: its rules and announcement channels are read, the rest only skimmed.
+# fills in: {about}, {rules}, {facts}
+server_study: |-
+  {about}
+
+  The rules she knows:
+  {rules}
+
+  What she already knows about it:
+  {facts}
+
+  She looked around its channels ("you" is her):
+
+# after the channel name, for channels read properly / only glanced at
+server_study_read: "read properly"
+server_study_skimmed: "glanced at, the newest few messages"
+
+server_study_task: >-
+  rules: the server's rules, from its rules, info or welcome channels, pinned messages (marked "(pinned)") or what
+  announcements say is allowed, each one
+  short and in plain words ("no nsfw outside #nsfw", "english only in #general", "no self promo"). Merge the ones she
+  already knows with what's there now, dropping any that are gone. Only real rules that are written down, not guesses.
+  Empty if no rules were in what she read.
+  channels: for each channel she looked at, what it's for in a few words ("memes and shitposts", "cs2 lfg", "server
+  news"), from its name, topic and messages. Leave out ones you can't tell.
+  new_facts: up to 3 lasting things about the server that aren't known yet (what it's for, what people are into,
+  recurring events, announcements worth knowing). From the glanced-at channels learn only the big picture, never
+  one-off chat or facts about one person. Nothing about her being a bot. Empty lists are fine.
 
 # goes in {are} of minors_here
 is_a_minor: "is a minor"
@@ -408,7 +445,6 @@ until:
 # how each profile field is named when she's told about it
 field_labels:
   real_name: "real name"
-  nickname: "nickname"
   age: "age"
   birthday: "birthday"
   pronouns: "pronouns"
@@ -504,9 +540,11 @@ notes_example:
     - id: 1
       fact: "quit valorant, plays deadlock now"
       evidence: "i quit valorant its so bad now"
+      used_to_be_true: true
     - id: 2
       fact: "has a cat named mochi"
       evidence: "my cat's name is mochi not miso lol"
+      used_to_be_true: false
   wrong_facts: []
   her_nickname_for_them: ""
   their_name_for_her: "doll"

@@ -328,18 +328,18 @@ class SelfProfile(Component):
                 f"she just changed it, discord only allows a couple of changes in a few minutes. try again in {wait}s"
             )
         if self.lock.locked():
-            return "she's already looking for one"
+            return "already looking"
         async with self.lock:
             picked = await self._find(name, source)
             if picked is None:
                 self.retry_soon()
-                return f"couldn't find a good picture of {name} this time, she'll try again in about an hour"
+                return f"no good picture of {name} found, trying again in ~1h"
             image, cand, description = picked
             try:
                 await self.me.edit(avatar=image)
             except discord.CaptchaRequired:
                 self.schedule()
-                return "discord wants a captcha to change her profile picture right now, so she skipped it"
+                return "skipped, discord wants a captcha"
             except discord.HTTPException as e:
                 self.retry_soon()
                 return (

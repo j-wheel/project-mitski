@@ -11,8 +11,9 @@ from mitski.core.collections import window_count
 from mitski.core.component import Component
 from mitski.core.text import cut
 from mitski.core.texts import say, wording
-from mitski.llm import prompt_format
+from mitski.llm import gpu, prompt_format
 from mitski.media.emojis import emoji_lib
+from mitski.media.favorites import LIKED
 
 log = logs.get("reactions")
 
@@ -77,6 +78,7 @@ class Reactions(Component):
         m = UNICODE_EMOJI.search(out)
         return m.group(0) if m else None
 
+    @gpu.as_job("reactions")
     async def pick(self, msg, quick=False):
         text = self.messages.text(msg)
         if not text:
@@ -132,6 +134,8 @@ class Reactions(Component):
             log.warning("reaction error", exc_info=True)
             return None
         self.state.react_times[msg.channel.id].append(time.monotonic())
+        if str(emoji) in LIKED:
+            self.app.favorites.maybe_save(msg, f"reacted {emoji}")
         return emoji
 
     async def ambient(self, msg):

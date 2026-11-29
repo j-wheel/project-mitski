@@ -96,21 +96,38 @@ class Embedder:
         rows = sorted(data.get("data") or [], key=lambda x: x.get("index", 0))
         return [_norm(row["embedding"], self.dims) for row in rows]
 
+    # the vectors are kept for this call too: a save while it waits on the server can prune the shared cache
     async def docs(self, texts):
         if not self.active:
             return None
-        missing = list(dict.fromkeys(t for t in texts if _key(t) not in self.cache))
+        got = {_key(t): self.cache[_key(t)] for t in texts if _key(t) in self.cache}
+        missing = list(dict.fromkeys(t for t in texts if _key(t) not in got))
         try:
             for i in range(0, len(missing), 32):
                 batch = missing[i : i + 32]
                 for t, v in zip(batch, await self._call(batch), strict=False):
-                    self.cache[_key(t)] = _pack(v)
+                    got[_key(t)] = self.cache[_key(t)] = _pack(v)
                     self.dirty = True
             self.fails = 0
         except Exception as e:
             self._failed(e)
             return None
-        return [_unpack(self.cache[_key(t)]) for t in texts]
+        if any(_key(t) not in got for t in texts):
+            return None
+        return [_unpack(got[_key(t)]) for t in texts]
+
+    async def vectors(self, texts):
+        if not self.active:
+            return None
+        try:
+            out = []
+            for i in range(0, len(texts), 32):
+                out += await self._call(texts[i : i + 32])
+            self.fails = 0
+            return out
+        except Exception as e:
+            self._failed(e)
+            return None
 
     async def query(self, text):
         if not self.active:
