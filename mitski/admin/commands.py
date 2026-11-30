@@ -570,6 +570,8 @@ class AdminCommands(Component):
             self.app.practice.report(),
             self.app.gate.report(),
             self.app.favorites.report(),
+            self.app.twitter.report(),
+            self.app.drift.report(),
             f"{len(self.app.tasks)} background tasks running",
         ]
 
@@ -627,6 +629,39 @@ class AdminCommands(Component):
         log.info("reloading (%s)", call.cmd)
         self.app.reload_soon()
         return ["meow"]
+
+    async def _tweet(self, call):
+        twitter, word = self.app.twitter, call.rest.strip().lower()
+        if word in ("on", "off"):
+            self.cfg.TWITTER = word == "on"
+            self.cfg.save_value("TWITTER", word == "on")
+            return [f"twitter {word}" + ("" if twitter.ready or word == "off" else " (no X_ keys in keys.yaml yet)")]
+        if word in ("preview", "pv", "test"):
+            text = await twitter.write()
+            return [f"**preview** {text}" if text else "couldn't write a good one, try again"]
+        if word in ("now", "post"):
+            if not twitter.ready:
+                return ["add the X_ keys to keys.yaml first"]
+            if twitter.broken:
+                return [twitter.report()]
+            tweet_id = await twitter.post()
+            return [f"tweeted <https://x.com/i/status/{tweet_id}>" if tweet_id else "couldn't tweet, check the log"]
+        return [twitter.listing()]
+
+    async def _body(self, call):
+        body, words = self.app.body, call.rest.strip().lower().split()
+        if words[:1] == ["reset"]:
+            body.reset()
+            return [body.report()]
+        if words[:1] == ["day"] and len(words) > 1 and words[1].isdigit():
+            if not body.cycles:
+                return ["she has no cycle (BODY_CYCLE off or HER_GENDER isn't a woman's)"]
+            n = int(words[1])
+            if not 1 <= n <= int(body.data["length"]) + 2:
+                return [f"day 1 to {int(body.data['length']) + 2}"]
+            body.set_day(n)
+            return [body.report()]
+        return [body.report()]
 
     async def _life(self, call):
         life, text = self.app.life, call.rest.strip()

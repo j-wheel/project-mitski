@@ -73,7 +73,7 @@ def _main_line(app, found):
     parts = [found["name"], *_sizes(found["meta"])]
     if ctx:
         parts.append(f"{slots} slot(s) × {ctx} tokens")
-    parts.append(f"{llm.fmt.name} format")
+    parts.append(f"{llm.fmt.label} format")
     sees = (props.get("modalities") or {}).get("vision")
     if sees is not None:
         parts.append("sees images" if sees else "can't see images")

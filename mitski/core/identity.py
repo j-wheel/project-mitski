@@ -158,9 +158,7 @@ class Identity:
     def set(self):
         return bool(self.age or self.gender or self.home or self.city)
 
-    def line(self):
-        if not self.set:
-            return ""
+    def _bits(self):
         bits = []
         if self.age:
             bits.append(f"you're {self.age}")
@@ -170,7 +168,15 @@ class Identity:
             bits.append(f"from {self.home}")
         if self.city:
             bits.append(say("persona.living_in", city=self.city))
-        return (wording("persona.facts") + " ") + ", ".join(bits) + wording("persona.facts_end")
+        return bits
+
+    def line(self):
+        if not self.set:
+            return ""
+        return (wording("persona.facts") + " ") + ", ".join(self._bits()) + wording("persona.facts_end")
+
+    def brief(self):
+        return ", ".join(self._bits())
 
     def fix(self):
         return say("persona.fix_identity", line=self.line())

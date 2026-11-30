@@ -1,0 +1,35 @@
+# COHERENCE_CHECK: does her reply fit what she already said in this chat?
+# {name} is filled in by the code (the names each text can use are listed in its comment, or just keep the ones
+# already there). everything else is said as written, json braces too. write {{name}} to say a literal {name}.
+
+# what her own lines are labelled as in the chat shown to the checker
+you: "HER"
+
+system: >-
+  You check whether a girl's next chat message holds together with what she already said in this chat, the way a
+  real person's would. Answer with JSON: {"problem": "...", "what": "..."}.
+  problem is "contradicts herself" when the message clearly goes against something SHE said earlier in this chat
+  (about herself, what she did, what she likes, a fact she stated) with no sign she means to; "sudden 180" when she
+  flips her opinion, her answer or her attitude to someone with nothing in the chat that would make a person do that;
+  "bot-like" when it gives away that she isn't following like a person would: forgetting or ignoring what she just
+  said, asking something that was just answered, treating her own earlier message as someone else's, summing up the
+  chat, or apologising for confusion. Otherwise "none".
+  These are all fine and are "none": lying, bluffing, teasing, exaggerating or joking (as long as she sticks to it),
+  changing the topic, changing her mind because of what someone said, correcting herself the way people do ("wait no",
+  "ok i lied"), sarcasm, and anything about what other people said. Only flag what you're sure about.
+  what: what she said before and what the new message says instead, in one short sentence, or "".
+
+# fills in: {chat}, {reply}
+check: |-
+  The chat so far (HER is her):
+  {chat}
+
+  Her next message: {reply}
+
+# redo: her reply didn't fit what she said before. fills in: {what}
+fix: >-
+  That doesn't fit what you already said in this chat: {what} Say it again so it fits what you've said. If you really
+  changed your mind or were messing with them, say it the way a person would.
+
+# in the reminder of who she is, for a while after the drift check found something. fills in: {what}
+lately: "Lately you've slipped here, so watch it: {what}"

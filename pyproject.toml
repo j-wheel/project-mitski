@@ -5,20 +5,23 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mitski"
 version = "2.0.0"
-description = "A discord user-account chatbot that talks like a person, backed by a local llama-server."
+description = "A discord user-account chatbot that talks like a person, on any local or openai-style model."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "discord.py-self[voice]>=2.1",
+    "discord.py-self>=2.1",
     "aiohttp>=3.9",
     "PyYAML>=6.0",
+    "tzdata; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
-media = ["pillow>=10", "emoji>=2.10", "youtube-transcript-api>=0.6", "mutagen>=1.47"]
+voice = ["discord.py-self[voice]>=2.1", "numpy>=1.26"]
+media = ["pillow>=10", "emoji>=2.10", "youtube-transcript-api>=0.6", "mutagen>=1.47", "trafilatura>=2"]
 search = ["ddgs>=6"]
-timezones = ["tzdata"]
-dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5"]
+memory = ["numpy>=1.26"]
+all = ["mitski[voice,media,search,memory]"]
+dev = ["mitski[all]", "pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5"]
 
 [project.scripts]
 mitski = "mitski.__main__:main"

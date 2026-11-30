@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import math
 import os
 import re
@@ -12,11 +13,14 @@ from mitski.chat.gate import turn_answers
 from mitski.core import logs
 from mitski.core.component import Component
 from mitski.core.metrics import Metrics
-from mitski.llm import gpu, prompt_format
+from mitski.llm import gpu, prompt_format, template
 
 log = logs.get("llm")
 
 THINKING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0, "presence_penalty": 1.0}
+OPENAI_NAMES = {"openai", "openai-compatible", "oai", "ollama", "lmstudio", "lm studio", "vllm"}
+# openai's own api takes at most 4 stop strings
+OPENAI_STOPS = 4
 REFUSED = re.compile(r"lora|adapter|slot", re.I)
 BACKGROUND_TIMEOUT = 3
 SLOW_SEC = 20.0
@@ -93,6 +97,7 @@ class ServerInfo:
     turn_tokens: tuple = ()
     checked: bool = False
     n_ctx: int = 0
+    model: str = ""
 
 
 def is_turns_lora(path):
@@ -119,9 +124,57 @@ def speak_share(data, tokens):
     return speak / (speak + quiet) if speak + quiet > 0 else None
 
 
+# an openai-style answer in the shape the rest of her code reads from llama-server
+def from_openai(data):
+    data = data if isinstance(data, dict) else {}
+    choice = (data.get("choices") or [{}])[0]
+    text = prompt_format.strip_thinking((choice.get("message") or {}).get("content") or "")
+    usage = data.get("usage") or {}
+    cached = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
+    made = int(usage.get("completion_tokens") or 0)
+    out = {
+        "content": text,
+        "tokens_predicted": made,
+        "stop_type": "limit" if choice.get("finish_reason") == "length" else "eos",
+        "timings": {
+            "prompt_n": max(0, int(usage.get("prompt_tokens") or 0) - cached),
+            "cache_n": cached,
+            "predicted_n": made,
+        },
+    }
+    first = ((choice.get("logprobs") or {}).get("content") or [None])[0]
+    if first:
+        out["completion_probabilities"] = [
+            {
+                "probs": [
+                    {"tok_str": t.get("token", ""), "prob": math.exp(float(t.get("logprob", -99)))}
+                    for t in first.get("top_logprobs") or []
+                ]
+            }
+        ]
+    return out
+
+
 TURN_PROBS = 10
 WAITED_SEC = 1.0
 JOBS_SHOWN = 8
+# a hybrid model (like qwen 3.5) can't pick a cached prompt back up just anywhere, only where llama-server saved a
+# checkpoint, and it saves those at the end of a prompt. her notes sit near the end and change every reply, so the
+# start of her prompt goes in on its own first (prompt only, nothing written): that leaves a checkpoint right in
+# front of the notes, and the next reply in the chat only has to read what's new
+PRIME_MIN_TOKENS = 256
+# background work (memory notes and such) is dropped half way when a reply needs the gpu, and goes again once it's
+# quiet. after this many times it's let finish, so it can't be put off forever in a busy chat
+DROP_MAX = 3
+DROPPED = object()
+
+
+def with_primed(data, primed):
+    if not isinstance(primed, dict) or not isinstance(data, dict):
+        return data
+    t, p = data.get("timings") or {}, primed.get("timings") or {}
+    new = int(t.get("prompt_n") or 0) + int(p.get("prompt_n") or 0)
+    return {**data, "timings": {**t, "prompt_n": new, "cache_n": int(p.get("cache_n") or 0)}}
 
 
 class GpuUse:
@@ -130,11 +183,30 @@ class GpuUse:
         self.jobs = {}
         self.behind = {}
 
+    def _job(self, job, background):
+        return self.jobs.setdefault(
+            job,
+            {
+                "calls": 0,
+                "wait": 0.0,
+                "max_wait": 0.0,
+                "run": 0.0,
+                "new": 0,
+                "out": 0,
+                "background": background,
+                "dropped": 0,
+                "dropped_run": 0.0,
+            },
+        )
+
+    def dropped(self, job, run):
+        j = self._job(job, True)
+        j["dropped"] += 1
+        j["dropped_run"] += run
+
     def add(self, job, wait, run, data, background=False, behind=""):
         t = (data.get("timings") or {}) if isinstance(data, dict) else {}
-        j = self.jobs.setdefault(
-            job, {"calls": 0, "wait": 0.0, "max_wait": 0.0, "run": 0.0, "new": 0, "out": 0, "background": background}
-        )
+        j = self._job(job, background)
         j["calls"] += 1
         j["wait"] += wait
         j["max_wait"] = max(j["max_wait"], wait)
@@ -153,11 +225,16 @@ class GpuUse:
         busy = sum(j["run"] for j in self.jobs.values())
         lines = [f"gpu: busy {busy / up:.0%} of the time since start. by job, most gpu time first:"]
         for name, j in sorted(self.jobs.items(), key=lambda kv: -kv[1]["run"])[:JOBS_SHOWN]:
-            n = j["calls"]
+            n = max(1, j["calls"])
             note = " (waits for a quiet gpu on purpose)" if j["background"] else ""
+            dropped = (
+                f" · stopped {j['dropped']}× for a reply ({j['dropped_run'] / j['dropped']:.0f}s in, then again later)"
+                if j["dropped"]
+                else ""
+            )
             lines.append(
-                f"  {name}: {n} calls · waited {j['wait'] / n:.1f}s avg, {j['max_wait']:.0f}s max{note} · ran "
-                f"{j['run'] / n:.1f}s avg · {j['new'] // n} new tokens in, {j['out'] // n} out"
+                f"  {name}: {j['calls']} calls · waited {j['wait'] / n:.1f}s avg, {j['max_wait']:.0f}s max{note} · ran "
+                f"{j['run'] / n:.1f}s avg · {j['new'] // n} new tokens in, {j['out'] // n} out{dropped}"
             )
         if self.behind:
             stuck = sorted(self.behind.items(), key=lambda kv: -kv[1][1])
@@ -171,17 +248,34 @@ class GpuUse:
 class LlamaClient(Component):
     def __init__(self, app):
         super().__init__(app)
-        self.fmt = prompt_format.from_config(app.cfg)
-        self.fmt_inline = prompt_format.Format(self.fmt.name, "inline")
+        self.use_format(prompt_format.from_config(app.cfg))
         self.info = ServerInfo()
         self.breaker = Breaker(self.cfg.LLM_PAUSE_AFTER, self.cfg.LLM_PAUSE_SEC)
         self.slot_of = OrderedDict()
         self.cache_stats = {"calls": 0, "prompt": 0, "cached": 0}
         self.gpu_use = GpuUse()
 
+    def use_format(self, fmt):
+        self.fmt = fmt
+        self.fmt_inline = fmt.with_placement("inline")
+
     @property
     def qwen(self):
-        return self.fmt.name == "qwen"
+        return self.fmt.family == "qwen"
+
+    # LLM_API: llama-server (raw prompts, her loras, slots, the turn lora) or openai, any server with an
+    # openai-style /v1/chat/completions (ollama, lm studio, vllm, koboldcpp, a hosted api): chat messages only
+    @property
+    def openai(self):
+        return str(self.cfg.LLM_API or "").strip().lower() in OPENAI_NAMES
+
+    @property
+    def raw_prompts(self):
+        return not self.openai
+
+    def _headers(self):
+        key = str(self.cfg.get("LLM_KEY") or "").strip()
+        return {"Authorization": f"Bearer {key}"} if key else {}
 
     @property
     def url(self):
@@ -203,6 +297,44 @@ class LlamaClient(Component):
             dropped,
         )
         return text
+
+    def stable_start(self, turns, persona=None, notes=None):
+        return self.fmt.stable_start(persona or self.cfg.PERSONA, turns, notes)
+
+    def _prime_payload(self, payload, stable):
+        prompt = payload["prompt"]
+        if self.openai or not stable or len(stable) >= len(prompt) or not prompt.startswith(stable):
+            return None
+        if tokens_guess(stable) < PRIME_MIN_TOKENS:
+            return None
+        out = {k: v for k, v in payload.items() if k not in ("json_schema", "n_probs")}
+        out.update(prompt=stable, n_predict=0)
+        return out
+
+    # dropping the request makes llama-server stop working on it
+    async def _post_unless_wanted(self, payload, timeout, lock):
+        if lock is None:
+            return await asyncio.wait_for(self._post(payload), timeout)
+        call = asyncio.ensure_future(asyncio.wait_for(self._post(payload), timeout))
+        wanted = lock.interruptible()
+        try:
+            await asyncio.wait({call, wanted}, return_when=asyncio.FIRST_COMPLETED)
+        except asyncio.CancelledError:
+            call.cancel()
+            raise
+        if call.done():
+            return call.result()
+        call.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await call
+        return DROPPED
+
+    async def _prime(self, payload, timeout):
+        try:
+            return await asyncio.wait_for(self._post(payload), timeout)
+        except (aiohttp.ClientError, TimeoutError) as e:
+            log.debug("couldn't send the start of her prompt ahead (%r), sending it whole", e)
+            return None
 
     def room(self, n_predict):
         return self.info.n_ctx - n_predict - CTX_MARGIN if self.info.n_ctx else None
@@ -333,6 +465,7 @@ class LlamaClient(Component):
         background=False,
         turns=False,
         probs=0,
+        stable=None,
     ):
         if self.breaker.open:
             Metrics.event("model_paused")
@@ -342,6 +475,7 @@ class LlamaClient(Component):
         )
         if probs:
             payload["n_probs"] = probs
+        prime = self._prime_payload(payload, stable)
         room = self.room(payload["n_predict"])
         if room is not None and tokens_guess(prompt) > room:
             log.warning(
@@ -359,23 +493,40 @@ class LlamaClient(Component):
         job = gpu.JOB.get() or ("helper" if helper else "reply")
         lock = self.app.gpu
         behind = lock.holder_job if lock.locked() else ""
-        start = time.monotonic()
-        async with lock.at(priority):
-            sent = time.monotonic()
-            lock.holder_job = job
-            try:
-                data = await asyncio.wait_for(self._post(payload), timeout)
-            except (aiohttp.ClientError, TimeoutError) as e:
-                self._failed(e, background, time.monotonic() - sent, tokens_guess(prompt))
-                raise ModelUnavailable(f"{type(e).__name__}: {e}" if str(e) else type(e).__name__) from e
-            finally:
-                lock.holder_job = ""
+        start, drops = time.monotonic(), 0
+        while True:
+            async with lock.at(priority) as held:
+                sent = time.monotonic()
+                lock.holder_job = job
+                primed = None
+                droppable = held.p == gpu.BACKGROUND and drops < DROP_MAX
+                try:
+                    if prime is not None:
+                        primed = await self._prime(prime, timeout)
+                    data = await self._post_unless_wanted(payload, timeout, lock if droppable else None)
+                except (aiohttp.ClientError, TimeoutError) as e:
+                    self._failed(e, background, time.monotonic() - sent, tokens_guess(prompt))
+                    raise ModelUnavailable(f"{type(e).__name__}: {e}" if str(e) else type(e).__name__) from e
+                finally:
+                    lock.holder_job = ""
+            if data is not DROPPED:
+                break
+            drops += 1
+            self.gpu_use.dropped(job, time.monotonic() - sent)
+            log.info(
+                "stopped a %s call %.0fs in so a reply could go first, it goes again once it's quiet (%d/%d)",
+                job,
+                time.monotonic() - sent,
+                drops,
+                DROP_MAX,
+            )
         self.breaker.worked()
         took = time.monotonic() - sent
-        self.gpu_use.add(job, sent - start, took, data, background, behind)
-        self._note_cache(data, helper or priority == gpu.BACKGROUND)
+        counted = with_primed(data, primed)
+        self.gpu_use.add(job, sent - start, took, counted, background, behind)
+        self._note_cache(counted, helper or priority == gpu.BACKGROUND)
         if took >= SLOW_SEC:
-            self._slow(took, data, "think" if thinking else "helper" if helper else "reply")
+            self._slow(took, counted, "think" if thinking else "helper" if helper else "reply")
         Metrics.llm_call("think" if thinking else "helper" if helper else "reply", time.monotonic() - start)
         return data if raw else data.get("content", "")
 
@@ -420,6 +571,8 @@ class LlamaClient(Component):
             )
 
     async def _post(self, payload):
+        if self.openai:
+            return await self._post_openai(payload)
         async with self.app.http.post(f"{self.url}/completion", json=payload) as r:
             body = (await r.text())[:300] if r.status == 400 else ""
             if body and ("lora" in payload or "id_slot" in payload) and REFUSED.search(body):
@@ -432,6 +585,45 @@ class LlamaClient(Component):
                 log.warning("llama-server said 400: %s", body.strip())
             r.raise_for_status()
             return await r.json()
+
+    def _openai_body(self, payload):
+        prompt = payload["prompt"]
+        msgs = [dict(m) for m in getattr(prompt, "messages", None) or []]
+        if not msgs:
+            msgs = [{"role": "user", "content": prompt_format.scrub(prompt)}]
+        prefill = getattr(prompt, "prefill", "")
+        if prefill:
+            msgs.append({"role": "assistant", "content": prefill})
+        body = {
+            "messages": msgs,
+            "max_tokens": int(payload.get("n_predict") or self.cfg.MAX_TOKENS),
+            "temperature": payload.get("temperature"),
+            "top_p": payload.get("top_p"),
+        }
+        if payload.get("presence_penalty"):
+            body["presence_penalty"] = payload["presence_penalty"]
+        if self.info.model:
+            body["model"] = self.info.model
+        stops = [s for s in payload.get("stop") or [] if s not in self.fmt.stop][:OPENAI_STOPS]
+        if stops:
+            body["stop"] = stops
+        if payload.get("json_schema") is not None:
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "answer", "schema": payload["json_schema"]},
+            }
+        if payload.get("n_probs"):
+            body.update(logprobs=True, top_logprobs=min(20, int(payload["n_probs"])))
+        return {k: v for k, v in body.items() if v is not None}
+
+    async def _post_openai(self, payload):
+        async with self.app.http.post(
+            f"{self.url}/v1/chat/completions", json=self._openai_body(payload), headers=self._headers()
+        ) as r:
+            if r.status >= 400:
+                log.warning("%s said %d: %s", self.url, r.status, (await r.text())[:300].strip())
+            r.raise_for_status()
+            return from_openai(await r.json(content_type=None))
 
     async def helper(self, prompt, temperature=None, n_predict=None, json_schema=None):
         return await self.generate(prompt, temperature, n_predict, json_schema, helper=True)
@@ -471,7 +663,66 @@ class LlamaClient(Component):
         async with self.app.http.get(f"{self.url}{path}", timeout=aiohttp.ClientTimeout(total=5)) as r:
             return await r.json(content_type=None) if r.status == 200 else None
 
+    async def _probe_openai(self):
+        try:
+            async with self.app.http.get(
+                f"{self.url}/v1/models", headers=self._headers(), timeout=aiohttp.ClientTimeout(total=10)
+            ) as r:
+                data = await r.json(content_type=None) if r.status == 200 else {}
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            log.error("couldn't reach %s (LLM_API: openai), is the server running?", self.url)
+            return
+        ids = [str(m.get("id")) for m in (data or {}).get("data") or [] if isinstance(m, dict) and m.get("id")]
+        wanted = str(self.cfg.LLM_MODEL or "").strip()
+        if wanted and ids and wanted not in ids:
+            log.warning("%s doesn't list LLM_MODEL %r (it has: %s)", self.url, wanted, ", ".join(ids[:8]))
+        self.info.model = wanted or (ids[0] if ids else "")
+        self.info.slots, self.info.lora, self.info.turns = 1, [], []
+        self.info.n_ctx = int(self.cfg.LLM_CONTEXT or 0)
+        self.app.vision.extra = {}
+        self.info.checked = True
+        log.info(
+            "her model: %s through the openai-style api at %s. her loras, the turn lora, slot caching and thinking "
+            "need llama-server, so they're off",
+            self.info.model or "the server's default model",
+            self.url,
+        )
+
+    async def _apply_template(self, messages, think=False):
+        body = {"messages": messages, "chat_template_kwargs": {"enable_thinking": bool(think)}}
+        async with self.app.http.post(
+            f"{self.url}/apply-template", json=body, timeout=aiohttp.ClientTimeout(total=10)
+        ) as r:
+            if r.status != 200:
+                raise template.TemplateError(f"/apply-template said {r.status}")
+            return str((await r.json(content_type=None)).get("prompt") or "")
+
+    # PROMPT_FORMAT: auto, from the model's own chat template
+    async def _learn_format(self, props):
+        try:
+            pieces = await template.learn(self._apply_template, bos=str(props.get("bos_token") or ""))
+        except (template.TemplateError, aiohttp.ClientError, TimeoutError, ValueError) as e:
+            log.warning(
+                "couldn't learn the chat template of the model on %s (%s), using the qwen format. set PROMPT_FORMAT "
+                "in %s if her replies look off",
+                self.url,
+                e,
+                self.cfg.paths.config.name,
+            )
+            return
+        self.use_format(template.Template(pieces, self.fmt.placement))
+        log.info(
+            "prompt format: learned from the model's own chat template%s%s",
+            ", it can think" if self.fmt.can_think else "",
+            ", her notes go in with the last message (the template has no system messages mid chat)"
+            if self.fmt.placement == "inline" and self.cfg.NOTES_PLACEMENT != "inline"
+            else "",
+        )
+
     async def probe(self):
+        if self.openai:
+            await self._probe_openai()
+            return
         try:
             props = await self._get_json("/props") or {}
         except (aiohttp.ClientError, TimeoutError):
@@ -479,7 +730,9 @@ class LlamaClient(Component):
             return
         self.info.slots = int(props.get("total_slots") or 1)
         settings = props.get("default_generation_settings") or {}
-        self.info.n_ctx = int(settings.get("n_ctx") or props.get("n_ctx") or 0)
+        self.info.n_ctx = int(self.cfg.LLM_CONTEXT or 0) or int(settings.get("n_ctx") or props.get("n_ctx") or 0)
+        if prompt_format.wants_auto(self.cfg):
+            await self._learn_format(props)
         if self.info.n_ctx and self.info.n_ctx < SMALL_CTX:
             log.warning(
                 "the model's context is %d tokens per slot: her memory notes and longer chats need more, start "
@@ -506,7 +759,7 @@ class LlamaClient(Component):
         names = ", ".join(lora_label(str(a.get("path", "?"))) for a in style)
         log.info(
             "%s format, %d slot(s)%s | %s",
-            self.fmt.name,
+            self.fmt.label,
             self.info.slots,
             " (chat and helper jobs cache separately)" if self.info.slots >= 2 else "",
             f"lora {names}: her replies at {self.cfg.LORA_SCALE}, helper jobs on the plain model"
@@ -535,14 +788,14 @@ class LlamaClient(Component):
             extra["chat_template_kwargs"] = {"enable_thinking": False}
         return extra
 
-    def _check_template(self, template):
-        if not template:
+    def _check_template(self, text):
+        if not text or prompt_format.wants_auto(self.cfg):
             return
-        if "<|im_start|>" in template:
+        if "<|im_start|>" in text:
             found = "qwen"
-        elif "[SYSTEM_PROMPT]" in template:
+        elif "[SYSTEM_PROMPT]" in text:
             found = "v7"
-        elif "[INST]" in template:
+        elif "[INST]" in text:
             found = "v3"
         else:
             return
@@ -558,8 +811,9 @@ class LlamaClient(Component):
             )
 
     async def health(self):
+        path = "/v1/models" if self.openai else "/health"
         try:
-            async with self.app.http.get(f"{self.url}/health") as r:
+            async with self.app.http.get(f"{self.url}{path}", headers=self._headers()) as r:
                 return r.status, await r.text()
         except aiohttp.ClientError:
             return None, ""

@@ -15,8 +15,10 @@ from mitski.brain.tools import Toolbox
 from mitski.chat.addressing import Addressing
 from mitski.chat.ambient import Ambient
 from mitski.chat.blacklist import Blacklist
+from mitski.chat.coherence import Coherence
 from mitski.chat.context import ContextBuilder
 from mitski.chat.drafts import DraftFilter
+from mitski.chat.drift import DriftCheck
 from mitski.chat.gate import TurnGate
 from mitski.chat.messages import MessageView, short_name
 from mitski.chat.pipeline import ReplyPipeline
@@ -63,6 +65,7 @@ from mitski.social.ages import AgeGuard
 from mitski.social.avatar import SelfProfile
 from mitski.social.away import Away
 from mitski.social.blocking import Blocking
+from mitski.social.body import Body
 from mitski.social.dms import DirectMessages
 from mitski.social.feelings import Feelings
 from mitski.social.owner import Owner
@@ -72,6 +75,7 @@ from mitski.social.reacted import ReactionsSeen
 from mitski.social.routine import Routine
 from mitski.social.sleep import SleepCycle
 from mitski.social.status import CustomStatus
+from mitski.social.twitter import Twitter
 from mitski.vision.service import Vision
 from mitski.voice.service import Voice
 
@@ -120,7 +124,11 @@ class App:
         self.memory = Memory(self)
         self.chatlog = ChatLog(self)
         self.feelings = Feelings(self)
+        self.body = Body(self)
+        self.coherence = Coherence(self)
+        self.drift = DriftCheck(self)
         self.custom_status = CustomStatus(self)
+        self.twitter = Twitter(self)
 
         self.messages = MessageView(self)
         self.context = ContextBuilder(self)
@@ -286,10 +294,11 @@ class App:
         for line in startup_report(self):
             log.info("%s", line)
         status, body = await self.llm.health()
+        server = "her model's server" if self.llm.openai else "llama-server"
         if status is None:
-            log.error("llama-server isn't reachable at %s, start it first", self.cfg.llm_url)
+            log.error("%s isn't reachable at %s, start it first", server, self.cfg.llm_url)
         else:
-            log.info("llama-server: %s %s", status, body.strip())
+            log.info("%s: %s %s", server, status, body.strip()[:200])
 
     async def _start(self):
         self.http = aiohttp.ClientSession(timeout=HTTP_TIMEOUT)
@@ -307,6 +316,7 @@ class App:
             ("routine", self.routine.run()),
             ("feelings", self.feelings.run()),
             ("custom-status", self.custom_status.run()),
+            ("twitter", self.twitter.run()),
             ("self-profile", self.self_profile.run()),
             ("chat-history", self.chatlog.run()),
             ("downtime", self.downtime.run()),
@@ -323,6 +333,9 @@ class App:
         self.gate.load()
         self.feelings.load()
         self.custom_status.load()
+        self.twitter.load()
+        self.body.load()
+        self.drift.load()
         self.self_profile.load()
         self.policy.load()
         self.servers.load()

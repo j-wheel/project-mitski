@@ -23,9 +23,9 @@ class VisionClient:
         cfg = app.cfg
         self.app = app
         self.url = str(cfg.VISION_URL or "").rstrip("/") or cfg.llm_url
-        self.model = str(cfg.VISION_MODEL or "").strip()
-        self.key = cfg.VISION_KEY
         self.same_server = self.url == cfg.llm_url
+        self.model = str(cfg.VISION_MODEL or "").strip() or (str(cfg.LLM_MODEL or "") if self.same_server else "")
+        self.key = cfg.VISION_KEY or (cfg.get("LLM_KEY") if self.same_server else "")
         self.lock = app.gpu if self.same_server else asyncio.Semaphore(2)
         self.extra = {}
 

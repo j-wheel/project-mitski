@@ -625,7 +625,10 @@ class Feelings(Component):
             base += 0.3
         if name == "content" and when.weekday() >= 5:
             base += 0.08
-        return min(base, 0.6)
+        body = getattr(self.app, "body", None)
+        if body is not None:
+            base += body.mood_push(name, when)
+        return max(0.0, min(base, 0.6))
 
     def _day_mood(self, day):
         rng = random.Random(f"{self.cfg.OWNER_ID}:mood:{day.isoformat()}")

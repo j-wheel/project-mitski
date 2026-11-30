@@ -636,6 +636,10 @@ class LifePlanner(Component):
                 lines.append((wording("life.day_played") + " ") + ", ".join(dict.fromkeys(recent)))
         if weather:
             lines.append(say("life.day_weather", weather=weather))
+        body = getattr(self.app, "body", None)
+        feels = body.plan_line(day) if body is not None else ""
+        if feels:
+            lines.append(feels)
         facts = self._own_facts()
         if facts:
             lines.append((wording("life.day_her_facts") + " ") + "; ".join(facts))

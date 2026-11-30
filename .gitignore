@@ -8,6 +8,9 @@ build/
 dist/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 
 # editors, os and local tools
 .claude/
@@ -22,7 +25,7 @@ desktop.ini
 .env
 .env.*
 
-# her config: settings, token and keys, paths on this pc
+# her config: settings, token and keys (discord, X, model and search apis), paths on this pc, her life story
 config/mitski.yaml
 config/keys.yaml
 config/paths.yaml
@@ -30,7 +33,7 @@ config/life.yaml
 config/*.bak
 training/config/
 
-# her data: memory, mood, routine, caches, exports, training data (and old copies of it)
+# her data: memory, mood, body, routine, drift checks, her X account, caches, exports, training data (and old copies)
 /data/
 /data*/
 

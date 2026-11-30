@@ -25,6 +25,34 @@ def scrub(text):
     return SPECIAL.sub("", str(text or ""))
 
 
+# a prompt is the text llama-server reads, and the same thing as chat messages for servers that only take messages
+# (LLM_API: openai). prefill is what her reply has to carry on from (her own message being continued, or a thought)
+class Prompt(str):
+    def __new__(cls, text, messages=(), prefill="", think=False):
+        prompt = super().__new__(cls, text)
+        prompt.messages = [dict(m) for m in messages]
+        prompt.prefill = prefill
+        prompt.think = think
+        return prompt
+
+    def __add__(self, other):
+        return Prompt(str(self) + str(other), self.messages, self.prefill + str(other), self.think)
+
+
+def chat_messages(system, turns, notes, placement):
+    msgs = [{"role": "system", "content": system}] if system else []
+    last_user = max((i for i, (r, _) in enumerate(turns) if r == "user"), default=-1) if notes else -1
+    for i, (role, text) in enumerate(turns):
+        if i == last_user and placement == "inline":
+            text = notes + "\n\n" + text
+        if i == last_user and placement == "end":
+            msgs.append({"role": "system", "content": notes})
+        msgs.append({"role": role, "content": text})
+        if i == last_user and placement == "after":
+            msgs.append({"role": "system", "content": notes})
+    return msgs
+
+
 def strip_thinking(text):
     text = THINK.sub("", str(text or ""))
     if "</think>" in text:
@@ -47,6 +75,17 @@ class Format:
     def __repr__(self):
         return f"Format({self.name!r}, {self.placement!r})"
 
+    @property
+    def family(self):
+        return self.name
+
+    @property
+    def label(self):
+        return self.name
+
+    def with_placement(self, placement):
+        return Format(self.name, placement)
+
     def chat(self, system, turns, notes=None, reopen=False):
         system = scrub(system).strip()
         notes = scrub(notes).strip() if notes else None
@@ -54,8 +93,25 @@ class Format:
         if notes and self.placement == "start":
             system, notes = (system + "\n\n" + notes).strip(), None
         if self.name == "qwen":
-            return self._qwen(system, turns, notes, reopen)
-        return self._mistral(system, turns, notes, reopen)
+            text = self._qwen(system, turns, notes, reopen)
+        else:
+            text = self._mistral(system, turns, notes, reopen)
+        msgs = chat_messages(system, turns, notes, self.placement)
+        if reopen and msgs and msgs[-1]["role"] == "assistant":
+            last = msgs.pop()
+            return Prompt(text, msgs, prefill=last["content"] + "\n")
+        return Prompt(text, msgs)
+
+    # the part of a chat prompt in front of her notes: it stays the same from one reply to the next in a chat, while
+    # the notes change every time
+    def stable_start(self, system, turns, notes):
+        if not notes or self.placement == "start":
+            return ""
+        last_user = max((i for i, (r, _) in enumerate(turns) if r == "user"), default=-1)
+        if last_user < 0:
+            return ""
+        before = self.chat(system, turns[:last_user])
+        return before[: -len(QWEN_REPLY)] if self.name == "qwen" else before
 
     def _last_user(self, turns, notes):
         return max((i for i, (r, _) in enumerate(turns) if r == "user"), default=-1) if notes else -1
@@ -153,12 +209,13 @@ class Format:
 
     def instruct(self, system, user, think=False):
         system, user = scrub(system).strip(), scrub(user).strip()
+        msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": user}]
         if self.name == "qwen":
             head = (QWEN_SYS.format(system) if system else "") + QWEN_USER.format(user)
-            return head + (QWEN_THINK if think else QWEN_REPLY)
+            return Prompt(head + (QWEN_THINK if think else QWEN_REPLY), msgs, think=think)
         if self.name == "v7":
-            return f"[SYSTEM_PROMPT]{system}[/SYSTEM_PROMPT][INST]{user}[/INST]"
-        return f"[INST]{system}\n\n{user}[/INST]"
+            return Prompt(f"[SYSTEM_PROMPT]{system}[/SYSTEM_PROMPT][INST]{user}[/INST]", msgs)
+        return Prompt(f"[INST]{system}\n\n{user}[/INST]", msgs)
 
     def after_thinking(self, prompt, thought):
         return prompt + scrub(thought).strip() + "\n</think>\n\n"
@@ -170,5 +227,11 @@ class Format:
         return SPECIAL.sub("", text)
 
 
+def wants_auto(cfg):
+    return str(cfg.PROMPT_FORMAT or "").strip().lower() == "auto"
+
+
+# auto is learned from the model once llama-server answers (mitski/llm/template.py), qwen until then
 def from_config(cfg):
-    return Format(cfg.PROMPT_FORMAT, str(cfg.NOTES_PLACEMENT or "end").lower())
+    name = "qwen" if wants_auto(cfg) else cfg.PROMPT_FORMAT
+    return Format(name, str(cfg.NOTES_PLACEMENT or "end").lower())

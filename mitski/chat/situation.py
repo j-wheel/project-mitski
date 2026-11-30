@@ -9,6 +9,7 @@ from mitski.core.clock import time_phrase
 from mitski.core.component import Component
 from mitski.core.text import cut
 from mitski.core.texts import say, wording
+from mitski.social.feelings import CLOSE
 
 
 class Situation(Component):
@@ -166,6 +167,9 @@ class Situation(Component):
         mood = self.app.feelings.mood_note()
         if mood:
             lines.append(mood)
+        body = self.app.body.note(private=self._private(channel, user, people))
+        if body:
+            lines.append(body)
         if around:
             by_id = {m.id: m for m in list(msgs) + list(around)}
             lines.append(
@@ -194,6 +198,9 @@ class Situation(Component):
             lines.append(say("chat.just_hi", name=call))
         elif mode in ("direct", "dm", "ambient") and said and len(said) < 25 and "?" not in said and not any(extras):
             lines.append(wording("chat.short_message"))
+        anchor = self.anchor(msgs)
+        if anchor:
+            lines.append(anchor)
         if self.cfg.STYLE_NOTE:
             lines.append(self.cfg.STYLE_NOTE)
         reminder = self.app.policy.reminder(channel)
@@ -201,6 +208,28 @@ class Situation(Component):
             lines.append(reminder)
         lines.append(wording("chat.notes_footer"))
         return "\n".join(lines)
+
+    # her body stuff that's private (her period) only comes up in dms or with people she's close to, never with
+    # anyone under 18 in the chat
+    def _private(self, channel, user, people):
+        if user is None or self.minors_among([user, *people]):
+            return False
+        if isinstance(channel, discord.DMChannel):
+            return True
+        feelings = self.app.feelings
+        return feelings.people_on and not people and feelings.like_of(user) >= CLOSE
+
+    # once she's said enough in a chat, a short reminder of who she is goes near the end of her notes
+    # and sooner, with what to watch out for, for a while after the drift check found her slipping
+    def anchor(self, msgs):
+        drift = self.app.drift
+        after = drift.anchor_after(int(self.cfg.PERSONA_ANCHOR or 0))
+        if after <= 0 or sum(1 for m in msgs if m.author.id == self.me.id) < after:
+            return ""
+        name = short_name(self.me) if self.me else "mitski"
+        brief = self.app.identity.brief()
+        line = say("persona.anchor", who=f"{name}, {brief}" if brief else name)
+        return line + (" " + say("coherence.lately", what=drift.lately) if drift.lately else "")
 
     def her_lately(self, channel, before=None, minutes=10, n=4):
         cutoff = discord.utils.utcnow() - timedelta(minutes=minutes)

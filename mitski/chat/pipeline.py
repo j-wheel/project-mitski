@@ -631,7 +631,10 @@ class ReplyPipeline(Component):
         if self.cfg.SHOW_NOTES:
             log.info("for %s:\n%s", target.author, reply.notes)
         out = await self.llm.generate(
-            self.llm.prompt(ctx.turns, reply.persona, reply.notes), raw=True, cache_key=reply.channel.id
+            self.llm.prompt(ctx.turns, reply.persona, reply.notes),
+            raw=True,
+            cache_key=reply.channel.id,
+            stable=self.llm.stable_start(ctx.turns, reply.persona, reply.notes),
         )
         reply.text = out.get("content", "") if isinstance(out, dict) else str(out or "")
         if stopped_at_limit(out, self.cfg.MAX_TOKENS):
@@ -682,6 +685,16 @@ class ReplyPipeline(Component):
                     reply.lines = retry
                     if reply.clean_retry:
                         self.app.preferences.keep(reply, first, reply.lines, "life story")
+        if reply.lines:
+            off = await self.app.coherence.check(reply.lines, ctx.msgs)
+            if off:
+                Metrics.event("redo incoherent")
+                first = list(reply.lines)
+                retry = await self._retry(reply, say("coherence.fix", what=off), seen)
+                if retry:
+                    reply.lines = retry
+                    if reply.clean_retry:
+                        self.app.preferences.keep(reply, first, reply.lines, "incoherent")
         if reply.lines and reply.things and too_few_answers(len(reply.lines), len(reply.things)):
             log.info("[%s] %d lines for %d questions, trying again", reply.tag, len(reply.lines), len(reply.things))
             Metrics.event("answer all retry")
@@ -1071,6 +1084,7 @@ class ReplyPipeline(Component):
                 self.app.reactions.react(trigger, quick=True, delay=random.uniform(0.5, 3)), name="react-after"
             )
         self._engage(reply, shown, talking_to)
+        self.app.drift.saw(reply.said, shown)
         where = "dm" if mode == "dm" else f"#{channel}"
         tag = (" [gif]" if extra.startswith("http") else f" [{extra}]") if extra else ""
         how = "" if mode == "dm" else f" ({delivery.describe(self.messages.call)})"

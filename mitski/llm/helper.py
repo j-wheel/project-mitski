@@ -52,7 +52,8 @@ class HelperModel:
 
     @property
     def think_on(self):
-        return self.app.cfg.MEMORY_THINK and not self.url and self.app.llm.fmt.can_think
+        llm = self.app.llm
+        return self.app.cfg.MEMORY_THINK and not self.url and llm.raw_prompts and llm.fmt.can_think
 
     async def ask(self, system, user_text, schema=None, max_tokens=700, think=False):
         if self.url:

@@ -1,0 +1,102 @@
+# Commands
+
+[Back to the README](../README.md)
+
+Only `OWNER_ID` can use commands. Amods (`!addp`) get a few look-ups too, anywhere: `!mem` (what she remembers about them, or about anyone in the server they ask in), `!feel` (the same, for how she feels), `!mood` (her mood, without the reasons, since those can be about other people), `!stats`, `!models` and a `!help` that only lists those. In dms they only get themselves. Someone from another server, a server itself, her, or changing anything gets a short no ("not in this server", "look-up only"). Anyone else who tries
+one gets no answer at all, and she doesn't chat about it either. Set `COMMAND_CHANNEL` to a channel id and they only
+work in that channel; leave it at 0 and they work anywhere, dms included. The log goes to `LOG_CHANNEL`, which is a
+separate option, and `LOG_POSTS: false` stops everything being posted there without forgetting which channel it is.
+
+`!mute` and `!unmute` work on the channel you use them in, wherever `COMMAND_CHANNEL` points, and survive restarts
+(`MUTED_CHANNELS`). While a channel is muted she doesn't read it, talk, react, finish a reply she'd started or join
+it if it's a vc, and she leaves if she's in that vc. Muting a channel also mutes its threads. A reminder that was set
+there comes by dm instead. Only the owner can mute. Amods (`AMOD`) are the users and roles you add with `!addp`, by
+user or role id, and they only get the look-up commands above.
+
+Commands start with `COMMAND_PREFIX` (`!` by default), which `!prefix <new>` changes live. `!help` lists them in
+discord in a few short lines, by group. `!help <command>` (an alias works too, like `!help pf`) shows how to use
+it, what it does and its aliases, and `!help <group>` (like `!help memory`) does that for a whole group.
+
+```
+command                     alias   what it does
+!addchannel <id ...>        !ac     add channels she talks in
+!delchannel <id ...>        !dc     remove channels
+!listchannels               !lc     list her channels
+!mute                       !mu     she stops doing anything in this channel
+!unmute                     !um     she picks this channel back up
+!addp <user|role id ...>    !ap     make them amods (look-ups only)
+!delp <user|role id ...>    !dp     take that away again
+!listp                      !lp     list the amods
+!modeset <mode> <server ...> !ms    set a server to safe, normal or unrestricted
+!mode [server]              !mo     the mode a server is in
+!modes                      !ml     what each mode means, and every server's mode
+!ignoreuser <id ...>        !iu     ignore users completely (also forgets them)
+!unignoreuser <id ...>      !uu     stop ignoring users
+!listusers                  !lu     list ignored users
+!block <id ...>             !bl     block users on discord (she ignores them from then on)
+!unblock <id ...>           !ub     unblock users on discord
+!blocked                    !bd     who she's blocked
+
+!blacklist                  !bw     the words and phrases she never says
+!blacklist add <word, ...>          add some, commas between them ("!blacklist add doofus, big dummy")
+!blacklist remove <word, ...>       take some off, or !blacklist clear for all of them
+
+!mem <who>                  !m      what she remembers about someone (also: self, update, reflect, raw, search)
+!mem <server id>                    what she knows about a server: its rules, channels and notes
+!mem update <server id>             look around that server now
+!forget <server id> <R2|N3|all>     forget one of its rules (R), notes (N) or all of it
+!mood                       !md     how she feels right now, and why
+!feel <who> [...]           !fl     how she feels about someone and why (reset, or like/trust/chemistry/hurt <n>)
+!forget <who> <what>        !fg     forget a fact (F3), a field (age, real_name, her_nick, portrait) or everything (all)
+!note <who> [cat] <fact>    !n      add a fact by hand
+!set <who> <field> <value>  !sf     set a profile field
+!forgetme                   !fm     she deletes what she knows about you and stops remembering new things
+!rememberme                 !rm     undo that
+!printchat [--png|--pdf] <user|dm id>  !pc  a printout of her whole dm with someone, styled like discord
+
+!sleep <server> [hours]     !sl     send her away from a server for a while
+!wake <server|all>          !wk     bring her back
+!sleepexclude <server ...>  !se     servers she never goes away from by herself, and stays up in when her routine has her asleep
+!sleepinclude <server ...>  !si     undo that
+!listsleep                  !ls     sleep settings, and where she's asleep or quiet right now
+!reminders                  !rem    list pending reminders (cancel <n>, clear)
+!routine [redo]             !rt     what she's doing now and her plan for the next 24 hours (redo: plan today again)
+!routine on|off|toggle              switch her routine on or off (saved to the config)
+!busy <min> [what]          !bz     make her busy for a while, like "!busy 45 at the dentist"
+!free [min]                 !fr     make her free for a while, whatever her plan says (60 min without a number)
+
+!quiet <minutes|off> [server] !q    completely quiet in that server, or everywhere without one
+!profile [refresh]          !pr     what she knows about her own discord profile (refresh: look at it again)
+!life [text]                !lf     her life story, or which parts of it come up for some text
+!body [day <n>|reset]       !bo     how her body feels today, where she is in her cycle, move her in it or start over
+!tweet [preview|now|on|off] !tw     her X account: last tweets, a preview, post one now, switch it
+!pfp                        !pf     her profile picture: what it is, where it's from, when it changes next
+!pfp now                            find and put on a new one right away (resets the timer)
+!pfp char <name> | <from>           the character her pictures are of, like "!pfp char onikata kayoko | blue archive"
+!pfp every <h> [max h]              how often she changes it: a fixed number of hours, or a random time in a range
+!pfp on / off                       whether she changes it by herself
+!pfp from search|danbooru           where the pictures come from
+!stats                      !st     reply latency (p50/p95), llm calls per reply, time per stage, fallbacks
+!models                     !mdl    the models and loras she has loaded right now and what each is for (asks the servers live)
+!maintenance [servers]      !mt     pause chatting and run her memory work now (see below), servers: also look around every server
+!maintenance stop|status            end it early, or see what it's doing
+!prefix [new]               !px     show or change what commands start with
+!reload                     !rl     restart her: reloads her code, config, prompts and everything she runs
+!help [command|group]       !h      the commands in short, or more about one command or group
+```
+
+`!reload` restarts her in place: `python -m mitski` runs her in a child process and starts her again when she
+reloads, so it works from any terminal or launcher. llama-server and the voice server keep running.
+
+`!printchat` takes a name, a user id or mention, or a dm (or group dm) channel id. It reads the whole dm and prints
+it like discord shows it (avatars, replies, images, embeds, reactions, emojis, days) into one pdf (`--pdf`, the
+default) or one long png (`--png`), using a headless chrome or edge (`PRINTCHAT_BROWSER`, found by itself if empty),
+and sends it in the channel you used the command in. If it's over discord's upload limit it's printed again without
+pictures, and if it's still too big it's saved in `data/exports/` instead. A chat over 150,000 px tall is too long
+for one image, so it tells you to use `--pdf` for that one.
+
+Server ids can also be given as any channel id in that server. Channel, user, sleep and prefix changes take effect
+right away and are saved to `mitski.yaml`.
+
+Quiet and sleep are only changed with commands (`!quiet`, `!wake`): while she's quiet or asleep in a server she
+doesn't read it, for anyone. Asking her to join or leave vc works the same for everyone (`VOICE_ASKED_CHANCE`).

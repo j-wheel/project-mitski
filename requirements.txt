@@ -1,3 +1,6 @@
+# everything. for less, `pip install -e .` installs only what she needs to chat, and the extras add the rest:
+# voice (vc and calls), media (images, emoji names, youtube, page text, sound lengths), search (free web search),
+# memory (search by meaning), e.g. `pip install -e .[media,search]`, or `.[all]` for all of it
 discord.py-self[voice]>=2.1
 aiohttp>=3.9
 PyYAML>=6.0

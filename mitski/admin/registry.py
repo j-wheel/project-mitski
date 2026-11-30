@@ -142,6 +142,15 @@ GROUPS = (
             ),
             Command("life", ("lf",), "[text]", "her life story, or which parts of it come up for some text"),
             Command(
+                "body",
+                ("bo",),
+                "[day <n>|reset]",
+                "how her body feels today and where she is in her cycle (day <n>: move her to that day, reset: new cycle)",
+            ),
+            Command(
+                "tweet", ("tw",), "[preview|now|on|off]", "her X account: last tweets, a preview, post now, on/off"
+            ),
+            Command(
                 "pfp",
                 ("pf", "avatar"),
                 "[now | char <name> | <from> | every <h> [max h] | on | off]",

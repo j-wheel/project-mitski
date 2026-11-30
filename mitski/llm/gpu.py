@@ -43,6 +43,7 @@ class GpuLock:
         self._queue = []
         self._order = itertools.count()
         self.holder_job = ""
+        self._wanted = None
 
     def locked(self):
         return self._busy
@@ -57,6 +58,8 @@ class GpuLock:
         if not self._busy and not self.waiting(BACKGROUND + 1):
             self._busy = True
         else:
+            if p < BACKGROUND and self._holder == BACKGROUND:
+                self._make_way()
             await self._queue_up(p)
         if p < BACKGROUND:
             self.last_busy = time.monotonic()
@@ -82,7 +85,18 @@ class GpuLock:
                 self.release(p)
             raise
 
+    # background work that can be dropped half way (and done again later) waits on this: it's set as soon as
+    # anything for a reply needs the gpu
+    def interruptible(self):
+        self._wanted = asyncio.get_running_loop().create_future()
+        return self._wanted
+
+    def _make_way(self):
+        if self._wanted is not None and not self._wanted.done():
+            self._wanted.set_result(None)
+
     def release(self, p=HELPER):
+        self._wanted = None
         if p < BACKGROUND:
             self.last_busy = time.monotonic()
         while self._queue:

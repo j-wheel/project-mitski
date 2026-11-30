@@ -72,11 +72,68 @@ SECTIONS = (
                 "when her reply says something about her own life, her helper model checks it against her life story "
                 "and she says it again if it doesn't fit",
             ),
-            Option("LLM_URL", "http://127.0.0.1:5111", "llama-server running qwen3.8 27b"),
+            Option(
+                "BODY",
+                True,
+                "how her body feels day to day: a headache or a cold now and then, getting hungry, and her cycle "
+                "(BODY_CYCLE). it nudges her mood and how her day is planned, and gets a quiet line in her notes she "
+                "only brings up when it fits (data/body.json)",
+            ),
+            Option(
+                "BODY_CYCLE",
+                True,
+                "she has a period cycle when HER_GENDER is a woman's: mostly mild, cramps and tiredness on days 1-2, "
+                "cravings, bloating and a shorter fuse the few days before. the private parts only come up in dms or "
+                "with people she's close to, never with anyone under 18 around",
+            ),
+            Option(
+                "PERSONA_ANCHOR",
+                8,
+                "after she's sent this many messages in a chat, a short reminder of who she is goes near the end of "
+                "her notes, since models drift from their persona in long chats. 0 = off",
+            ),
+            Option(
+                "COHERENCE_CHECK",
+                True,
+                "when her reply says something that could clash with what she already said in the chat, her helper "
+                "model checks it holds together (no going against her own words, no sudden 180s, nothing bot-like) "
+                "and she says it again if not. lying, joking and changing her mind for a reason are fine",
+            ),
+            Option(
+                "DRIFT_CHECK",
+                True,
+                "every DRIFT_EVERY replies her helper model scores her last ones against who she is (voice, her facts, "
+                "how human, how coherent) when the gpu is quiet. a low score brings the PERSONA_ANCHOR reminder in "
+                "sooner for a few hours, with what to watch out for (!stats, data/drift.json)",
+            ),
+            Option("DRIFT_EVERY", 25, "how many replies between drift checks"),
+            Option(
+                "LLM_URL",
+                "http://127.0.0.1:5111",
+                "the server running her model: llama-server with any gguf model, or any openai-style api (LLM_API)",
+            ),
+            Option(
+                "LLM_API",
+                "llama-server",
+                "llama-server: every feature (her loras, the turn lora, slot caching, thinking). openai: any server "
+                "with an openai-style /v1/chat/completions (ollama http://127.0.0.1:11434, lm studio "
+                "http://127.0.0.1:1234, vllm, koboldcpp, a hosted api with LLM_KEY in keys.yaml), without those",
+                choices=("llama-server", "openai"),
+            ),
+            Option("LLM_MODEL", "", "the model name to ask for with LLM_API openai, empty = the server's first one"),
+            Option(
+                "LLM_CONTEXT",
+                0,
+                "her model's context in tokens, so long chats get cut to fit. 0 = ask llama-server (with LLM_API "
+                "openai, 0 = don't cut)",
+            ),
             Option(
                 "PROMPT_FORMAT",
-                "qwen",
-                '"qwen" for qwen3.8 27b, "v7" for cydonia 24b, "v3" for rocinante-x 12b (must match the training)',
+                "auto",
+                '"auto" uses the chat template of whatever model llama-server has loaded, so any model works. or '
+                'force one: "qwen" (qwen3.x with thinking off), "v7" (mistral v7, like cydonia 24b), "v3" (mistral '
+                "v3, like rocinante-x 12b). a trained lora needs the format it was trained with, and training needs "
+                "one of the fixed ones",
             ),
             Option(
                 "LORA_SCALE",
@@ -102,6 +159,12 @@ SECTIONS = (
                 "ROUTINE_GAMES) and nothing when she isn't gaming. ACTIVITY_TYPE and ACTIVITY_TEXT are used otherwise",
             ),
             Option("STATUS", "online", "online, idle, dnd, invisible"),
+            Option(
+                "TWITTER",
+                False,
+                "she posts on her own X (twitter) account a few times a day, from her life, her day and her mood, through X's official api (put X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN and X_ACCESS_SECRET in keys.yaml, and turn on the automated label on the account: settings, your account, account information, automation). never while she's asleep, never anyone's name, @s or links (data/twitter.json)",
+            ),
+            Option("TWITTER_PER_DAY", [1, 3], "how many tweets a day, [min, max]"),
             Option(
                 "STATUS_AUTO",
                 True,
@@ -328,7 +391,7 @@ SECTIONS = (
                 "VOICE_MODE",
                 "typing",
                 "voice: she joins vc and picks up calls, hears what people say and talks back in her own voice (needs "
-                "tools/voice_server.py running, see the README), and her typing sounds play while she types. typing: "
+                "tools/voice_server.py running, see docs/voice.md), and her typing sounds play while she types. typing: "
                 "she joins vc and picks up calls but doesn't talk, only her typing sounds play while she types in chat. "
                 "off: no vc or calls at all, nothing voice related is loaded",
                 choices=("voice", "typing", "off"),
@@ -1046,10 +1109,15 @@ SECTIONS = (
 
 SECRETS = (
     Option("TOKEN", "", "your discord token"),
+    Option("LLM_KEY", "", "api key for LLM_URL, only for hosted apis (LLM_API: openai)"),
     Option("GIPHY_KEY", "", "free key from developers.giphy.com, empty = no gifs"),
     Option("SEARCH_KEY", "", "api key for brave / google search"),
     Option("SEARCH_CX", "", "google programmable search engine id"),
     Option("YOUTUBE_KEY", "", "optional youtube data api key"),
+    Option("X_API_KEY", "", "X (twitter) app api key, for TWITTER"),
+    Option("X_API_SECRET", "", "X app api key secret"),
+    Option("X_ACCESS_TOKEN", "", "access token of her X account (read and write)"),
+    Option("X_ACCESS_SECRET", "", "access token secret of her X account"),
     Option("LASTFM_KEY", "", "free key from last.fm/api/account/create, adds tags and a blurb to MUSIC_INFO"),
     Option("NOTES_KEY", "", "api key for NOTES_URL, only for cloud apis"),
     Option("VISION_KEY", "", "api key for VISION_URL, only for cloud apis"),

@@ -178,7 +178,7 @@ def main():
     if not a.model and not model.stem.endswith("-mtp"):
         model = model.with_name(model.stem + "-mtp.gguf")
     if not model.exists():
-        sys.exit(f"no {model}, download the -mtp twin of your model first (see the README)")
+        sys.exit(f"no {model}, download the -mtp twin of your model first (see docs/development.md)")
     if healthy():
         sys.exit(f"something already runs on port {PORT}")
     base = ["-m", str(model), "-ngl", "99", "-c", str(a.ctx), "-np", str(a.slots), "-fa", "on"]
