@@ -645,7 +645,10 @@ class LlamaClient(Component):
             tokens = (await r.json(content_type=None)).get("tokens") or [] if r.status == 200 else []
         return int(tokens[0]) if tokens else None
 
-    async def think(self, prompt, budget=800, chunk=160):
+    # one call for the whole thought: in pieces, each piece read the whole prompt again whenever another helper job
+    # had used the slot in between, and waited its turn for the gpu again
+    async def think(self, prompt, budget=800, chunk=None):
+        chunk = chunk or budget
         thought, used = "", 0
         while used < budget:
             n = min(chunk, budget - used)

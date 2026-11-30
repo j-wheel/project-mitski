@@ -20,6 +20,8 @@ LIVE_LISTS = {
     "IGNORE_USERS": "user ids she ignores completely (!ignoreuser / !unignoreuser / !listusers change this live)",
     "SLEEP_EXCLUDE": "server ids where she never goes to sleep by herself, and where her routine's sleep doesn't count "
     "either (!sleepexclude / !sleepinclude change this live)",
+    "VOICE_EXCLUDE": "server ids where she never hops into a vc by herself, only when someone asks her to "
+    "(!novoice / !yesvoice / !listnovoice change this live)",
     "MEMORY_OPTOUT": "user ids she keeps no memory about (!forgetme / !rememberme change this live for whoever has OWNER_ID, edit this list for anyone else)",
 }
 TRUE_WORDS = {"true", "yes", "on", "1"}
@@ -131,6 +133,7 @@ class Settings:
         object.__setattr__(self, "amod", {int(i) for i in self._values["AMOD"]})
         object.__setattr__(self, "ignored", {int(u) for u in self._values["IGNORE_USERS"]})
         object.__setattr__(self, "sleep_exclude", {int(g) for g in self._values["SLEEP_EXCLUDE"]})
+        object.__setattr__(self, "voice_exclude", {int(g) for g in self._values["VOICE_EXCLUDE"]})
         object.__setattr__(self, "memory_optout", {int(u) for u in self._values["MEMORY_OPTOUT"]})
         problem = prefix_problem(self._values["COMMAND_PREFIX"])
         if problem:

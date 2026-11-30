@@ -59,6 +59,9 @@ command                     alias   what it does
 !sleepexclude <server ...>  !se     servers she never goes away from by herself, and stays up in when her routine has her asleep
 !sleepinclude <server ...>  !si     undo that
 !listsleep                  !ls     sleep settings, and where she's asleep or quiet right now
+!novoice <server ...>       !nv     servers where she never hops into vc by herself (she still joins when asked)
+!yesvoice <server ...>      !yv     undo that
+!listnovoice                !lnv    the servers where she doesn't hop into vc by herself
 !reminders                  !rem    list pending reminders (cancel <n>, clear)
 !routine [redo]             !rt     what she's doing now and her plan for the next 24 hours (redo: plan today again)
 !routine on|off|toggle              switch her routine on or off (saved to the config)
@@ -76,7 +79,7 @@ command                     alias   what it does
 !pfp every <h> [max h]              how often she changes it: a fixed number of hours, or a random time in a range
 !pfp on / off                       whether she changes it by herself
 !pfp from search|danbooru           where the pictures come from
-!stats                      !st     reply latency (p50/p95), llm calls per reply, time per stage, fallbacks
+!stats                      !st     uptime, reply latency (p50/p95), llm calls per reply, time per stage, fallbacks (also !status)
 !models                     !mdl    the models and loras she has loaded right now and what each is for (asks the servers live)
 !maintenance [servers]      !mt     pause chatting and run her memory work now (see below), servers: also look around every server
 !maintenance stop|status            end it early, or see what it's doing

@@ -1,5 +1,6 @@
 import asyncio
 import re
+import time
 
 import aiohttp
 
@@ -66,14 +67,31 @@ class VisionClient:
     async def describe(self, prompt, image_b64, max_tokens=None):
         max_tokens = max_tokens or self.app.cfg.VISION_TOKENS
         payload = self._payload(prompt, image_b64, max_tokens)
+        shared = self.same_server
+        behind = self.lock.holder_job if shared and self.lock.locked() else ""
+        start = time.monotonic()
         async with self.lock:
-            status, body, data = await self._post(payload)
-            if status == 400 and self.same_server and self.extra:
-                log.info("server refused %s, going without them: %s", sorted(self.extra), body[:200])
-                for k in self.extra:
-                    payload.pop(k, None)
-                self.extra = {}
+            sent = time.monotonic()
+            if shared:
+                self.lock.holder_job = "vision"
+            try:
                 status, body, data = await self._post(payload)
+                if status == 400 and shared and self.extra:
+                    log.info("server refused %s, going without them: %s", sorted(self.extra), body[:200])
+                    for k in self.extra:
+                        payload.pop(k, None)
+                    self.extra = {}
+                    status, body, data = await self._post(payload)
+            finally:
+                if shared:
+                    self.lock.holder_job = ""
+        # on her model's server, looking at images takes gpu time from her replies, so !stats counts it too
+        if shared:
+            usage = (data or {}).get("usage") or {}
+            timings = {"prompt_n": usage.get("prompt_tokens") or 0, "predicted_n": usage.get("completion_tokens") or 0}
+            self.app.llm.gpu_use.add(
+                "vision", sent - start, time.monotonic() - sent, {"timings": timings}, False, behind
+            )
         if status != 200:
             if status in (400, 404, 415, 422, 500, 501) and NOT_SUPPORTED.search(body):
                 raise VisionUnsupported(body.strip()[:120])

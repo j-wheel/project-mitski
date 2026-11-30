@@ -156,53 +156,22 @@ has a comment explaining it.
 
 ## Memory
 
-- Remembers people between conversations (facts, nicknames, what they play and listen to, past chats), and reads the
-  discord profile of people she talks to once a day (bio, pronouns, connected accounts, `PROFILE_READ`) so she has a
-  picture of who they are even before they've told her much
-- Knows when things happened and what changed: "what did we talk about yesterday", "last week", "3 days ago", "on
-  monday", "in march", "last summer" or "recently" make her look at what's from then first, in what she remembers
-  about someone, her chat history and the channel. When something about someone changes (they quit a game, moved,
-  broke up) the old version is kept ("plays deadlock now, used to play valorant") and a fact that stops being true
-  becomes something they used to do instead of vanishing, so she can say "wait u used to main sage". A misheard
-  detail is just fixed, and anything someone asks her to forget is still deleted. After
-  [LongMemEval](https://arxiv.org/abs/2410.10813) and [Zep](https://arxiv.org/abs/2501.13956)
-- Searches her memory the way the question needs: by the words for something exact (a name, a title, a number), by
-  meaning for something vague ("that thing we talked about"), and by time when they say when, all merged into one
-  ranking (and sorted by the reranker when it's on). After [SelRoute](https://arxiv.org/abs/2604.02431) and
-  [SmartSearch](https://arxiv.org/abs/2603.15599)
-- Also keeps the actual messages of the chats she's in (`CHAT_HISTORY`, `data/chatlog.db`) and searches them, by
-  meaning and by words, when someone brings up something from before. Her notes are a summary and can miss things;
-  the messages can't. What she finds comes with the few messages around it and when and where it was said. Messages
-  from the last 20 minutes are left out, since she can already see those. Nothing from ignored or opted-out people
-  is kept, `!forgetme` deletes theirs, and they're dropped after `CHAT_HISTORY_DAYS`. With `RERANK_URL` a reranker
-  orders what she found by how well it fits
-- Remembers servers too (`SERVER_NOTES`): every so often she takes stock of a server's channels and what's being said,
-  and keeps a short list of what it's about, what people there are into, running jokes and events
-  (`data/servers.json`). About once a week (`SERVER_STUDY_DAYS`), while she rests, she also looks around the whole
-  server: rules, info and announcement channels get read properly so she knows the rules (bot posts and embeds
-  included, since rules are usually posted by a bot), every channel's pinned messages too, and up to 10 other channels
-  only get a glance (their newest few messages) so she knows what each is for. She takes it slowly, a few seconds
-  between channels, skips nsfw channels and anyone ignored or opted out. The rules and what the channel she's in is
-  for go into her prompt. `!mem <server id>` shows all of it
-- Never remembers anything about her being an ai, how she's made or what she runs on, from anyone (her owner
-  included): talk about bots, ai, models, loras, prompts, training, her code, her owner or creator, her hardware or her
-  being offline or updated never reaches her memory model, never goes into the chat log, server notes or look-ups,
-  and anything her memory model writes about it anyway (a fact, a joke, a sentence of a summary) is dropped. Memories
-  from before that are about it are removed on start, after a backup (`data/memory.before-ai-talk-removal.db`).
-  `mitski/memory/machinery.py` decides what counts: anything naming ai or models, and tech words only when they're
-  tied to her ("ur pc", "your memory", "mitski crashed"), so "got a new pc" or "plays cs with bots" stay
-- Does her heavy memory work while she rests (`DOWNTIME`). Rethinking someone (their portrait, inside jokes, merging
-  and dropping old facts), server notes and look-ups wait until she's asleep in her routine (or napping in every
-  server) or her model has had nothing to do for `DOWNTIME_IDLE_MIN`. Then they run one at a time, so they never
-  hold up a reply. Nothing waits longer than `DOWNTIME_MAX_WAIT_H`. Someone whose memory is nearly full is still
-  rethought right away, so nothing gets dropped before it's tidied. Saved work is kept in memory only, so after a
-  restart each job is saved again the next time it comes due
-- `!maintenance` runs that work now instead of waiting for her to rest: everything saved up for downtime, notes on
-  everyone with something new since their last update, and a save (`!maintenance servers` also looks around every
-  server). While it runs she's away from chat: she doesn't join in, and people who talk to her get answered once it's
-  done, like she was busy. It never pauses her for more than 30 minutes, `!maintenance stop` ends it early, and
-  `!stats` shows how it's going
-- People can be kept out of her memory with `MEMORY_OPTOUT`
+How all of this works is in [Her memory](memory.md).
+
+- Remembers people between conversations: facts, what they play and listen to, past chats, inside jokes, and their
+  Discord profile ([what she remembers](memory.md#what-she-remembers))
+- Knows when things happened and what changed: "what did we talk about yesterday" looks at what's from then first, and
+  a changed fact keeps its old version, so she can say "wait u used to main sage"
+- Searches her memory the way the question needs: by the words, by meaning, or by time
+  ([remembering while she replies](memory.md#remembering-while-she-replies))
+- Keeps the actual messages of the chats she's in and searches them when someone brings up something from before
+  (`CHAT_HISTORY`)
+- Remembers servers too: what they're about, running jokes, and their rules from a look around every week
+  (`SERVER_NOTES`, [servers](memory.md#servers))
+- Never remembers anything about her being an AI, how she's made or what she runs on, from anyone
+  ([what she never keeps](memory.md#what-she-never-keeps))
+- Does her heavy memory work while she rests (`DOWNTIME`), and `!maintenance` runs it now
+  ([tidying up](memory.md#tidying-up-while-she-rests))
 
 ## Looking things up
 
@@ -232,7 +201,8 @@ has a comment explaining it.
 - Joins voice chats now and then and plays keyboard sounds while she types. `VOICE_MODE` picks what she does there:
   `voice` (she hears what people say and answers out loud in her own voice, see [Talking in vc](voice.md)),
   `typing` (the default: she doesn't talk, only her keyboard sounds play) or `off` (no vc or calls, nothing voice
-  related is loaded)
+  related is loaded). In servers on `VOICE_EXCLUDE` (`!novoice`) she never hops in by herself, only when someone
+  asks her to
 - Picks up when someone calls her in dms or a group dm (`VOICE_CALLS`), after letting it ring a few seconds. In a
   call her keyboard sounds play whenever she's typing, she hangs up when the call ends, when everyone else has left,
   or when asked to in that dm. She never starts or rings a call herself, and calls from ignored users ring out

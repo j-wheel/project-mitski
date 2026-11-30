@@ -54,6 +54,13 @@ NO_SLEEP = LiveList(
     "- can sleep in {} again",
     "{} wasn't excluded",
 )
+NO_VOICE = LiveList(
+    "VOICE_EXCLUDE",
+    "+ won't hop into vc by herself in {}",
+    "already doesn't hop into vc by herself in {}",
+    "- can hop into vc by herself in {} again",
+    "{} wasn't excluded",
+)
 MUTED = LiveList("MUTED_CHANNELS", "+ muted in {}", "already muted in {}", "- unmuted in {}", "wasn't muted in {}")
 AMODS = LiveList(
     "AMOD",
@@ -72,6 +79,8 @@ NEEDS_IDS = {
     "unignoreuser",
     "sleepexclude",
     "sleepinclude",
+    "novoice",
+    "yesvoice",
     "sleep",
     "addp",
     "delp",
@@ -87,6 +96,14 @@ def pieces(text, size=CHUNK):
         text = text[at:].lstrip("\n")
     if text:
         yield text
+
+
+def uptime(seconds):
+    minutes = int(seconds // 60)
+    days, hours, minutes = minutes // 1440, minutes // 60 % 24, minutes % 60
+    if days:
+        return f"{days}d {hours}h"
+    return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
 
 
 class AdminCommands(Component):
@@ -363,6 +380,16 @@ class AdminCommands(Component):
     async def _sleepinclude(self, call):
         return self._remove(NO_SLEEP, self.cfg.sleep_exclude, self.server_ids(call.ids), self.guild_label)
 
+    async def _novoice(self, call):
+        return self._add(NO_VOICE, self.cfg.voice_exclude, self.server_ids(call.ids), self.guild_label)
+
+    async def _yesvoice(self, call):
+        return self._remove(NO_VOICE, self.cfg.voice_exclude, self.server_ids(call.ids), self.guild_label)
+
+    async def _listnovoice(self, call):
+        listing = [self.guild_label(g) for g in sorted(self.cfg.voice_exclude)]
+        return [f"**no vc by herself ({len(listing)})**\n" + ("\n".join(listing) or "none, she can hop in anywhere")]
+
     async def _listchannels(self, call):
         listing = [self.channel_label(c) for c in sorted(self.cfg.channels)]
         return [f"**her channels ({len(listing)})**\n" + ("\n".join(listing) or "none")]
@@ -561,6 +588,7 @@ class AdminCommands(Component):
 
     async def _stats(self, call):
         return [
+            f"up {uptime(time.monotonic() - self.app.up_since)}",
             self.app.metrics.report(),
             self.state.stats(),
             self.llm.cache_report(),

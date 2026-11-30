@@ -420,6 +420,12 @@ SECTIONS = (
             Option("VOICE_COOLDOWN_MIN", 60, "after leaving, at least this long before she joins by herself again"),
             Option("VOICE_MAX_PER_DAY", 3, "times a day she joins by herself"),
             Option(
+                "VOICE_EXCLUDE",
+                [],
+                "server ids where she never hops into a vc by herself (not at random, not because people talked about "
+                "vc). she still joins when someone asks her to",
+            ),
+            Option(
                 "VOICE_ASMR_FILE",
                 "asmr.mp3",
                 "in the mp3/ folder: a random part of it plays in vc while she's typing on that server",

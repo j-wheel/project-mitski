@@ -181,6 +181,8 @@ class Voice(Component):
             return None
         if invited:
             ok = self.can_join() and random.random() < self.cfg.VOICE_ASKED_CHANCE
+        elif msg.guild.id in self.cfg.voice_exclude:
+            return None
         else:
             ok = self.can_join() and random.random() < self.cfg.VOICE_TALK_CHANCE
             if not ok:
@@ -417,7 +419,7 @@ class Voice(Component):
         channels = [
             c
             for g in self.app.her_guilds()
-            if not self._away(g.id) and self.app.routine.can_hang_out_in(g.id)
+            if not self._away(g.id) and self.app.routine.can_hang_out_in(g.id) and g.id not in self.cfg.voice_exclude
             for c in g.voice_channels
             if joinable(c) and not self.messages.muted(c)
         ]

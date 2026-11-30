@@ -110,6 +110,19 @@ GROUPS = (
         ),
     ),
     (
+        "voice",
+        (
+            Command(
+                "novoice",
+                ("nv", "voiceexclude"),
+                "<server ...>",
+                "servers where she never hops into vc by herself (she still joins when asked)",
+            ),
+            Command("yesvoice", ("yv", "voiceinclude"), "<server ...>", "undo novoice"),
+            Command("listnovoice", ("lnv", "listvoice"), "", "servers where she doesn't hop into vc by herself"),
+        ),
+    ),
+    (
         "words",
         (
             Command(
@@ -161,7 +174,9 @@ GROUPS = (
     (
         "bot",
         (
-            Command("stats", ("st",), "", "reply latency, llm calls per reply, time per stage, fallbacks"),
+            Command(
+                "stats", ("st", "status"), "", "uptime, reply latency, llm calls per reply, time per stage, fallbacks"
+            ),
             Command(
                 "maintenance",
                 ("mt", "maint"),

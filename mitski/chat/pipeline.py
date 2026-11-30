@@ -260,13 +260,26 @@ class ReplyPipeline(Component):
             ("compose", self._compose),
             ("polish", self._polish),
             ("aim", self._aim),
+            ("verify", self._verify),
             ("deliver", self._deliver),
             ("aftercare", self._aftercare),
         )
-        for name, stage in stages:
-            with Metrics.stage(name):
-                if not await stage(reply):
-                    return
+        token = None
+        try:
+            for name, stage in stages:
+                # once her reply is written, its checks and rewrites go before other chats' planning, so a reply
+                # that's nearly out isn't left waiting behind one that's just starting
+                if name == "polish":
+                    token = gpu.PRIORITY.set(gpu.REPLY)
+                elif name == "aftercare" and token is not None:
+                    gpu.PRIORITY.reset(token)
+                    token = None
+                with Metrics.stage(name):
+                    if not await stage(reply):
+                        return
+        finally:
+            if token is not None:
+                gpu.PRIORITY.reset(token)
 
     def _finish(self, reply):
         key, channel = reply.key, reply.channel
@@ -659,6 +672,7 @@ class ReplyPipeline(Component):
                 work=self._big_ask(reply),
                 joking=self._joking(reply),
                 baited=bool(reply.baited),
+                internal=self._internal(reply),
             )
             if reply.lines
             else None
@@ -671,30 +685,7 @@ class ReplyPipeline(Component):
             if reply.clean_retry:
                 self.app.preferences.keep(reply, first, reply.lines, problem)
             if not reply.lines:
-                log.info("[%s] still no good reply, staying quiet", reply.tag)
-                if reply.mode != "ambient" and self.cfg.REACTIONS:
-                    await self.app.reactions.react(reply.trigger)
-                return reply.stop("bad draft")
-        if reply.lines and reply.life:
-            wrong = await self.app.life.contradiction(reply.lines, reply.life)
-            if wrong:
-                Metrics.event("redo life story")
-                first = list(reply.lines)
-                retry = await self._retry(reply, say("persona.fix_life", fact=wrong), seen)
-                if retry:
-                    reply.lines = retry
-                    if reply.clean_retry:
-                        self.app.preferences.keep(reply, first, reply.lines, "life story")
-        if reply.lines:
-            off = await self.app.coherence.check(reply.lines, ctx.msgs)
-            if off:
-                Metrics.event("redo incoherent")
-                first = list(reply.lines)
-                retry = await self._retry(reply, say("coherence.fix", what=off), seen)
-                if retry:
-                    reply.lines = retry
-                    if reply.clean_retry:
-                        self.app.preferences.keep(reply, first, reply.lines, "incoherent")
+                return await self._give_up(reply, "bad draft")
         if reply.lines and reply.things and too_few_answers(len(reply.lines), len(reply.things)):
             log.info("[%s] %d lines for %d questions, trying again", reply.tag, len(reply.lines), len(reply.things))
             Metrics.event("answer all retry")
@@ -721,19 +712,90 @@ class ReplyPipeline(Component):
             )
             if reply.lines != first:
                 self.app.preferences.keep(reply, first, reply.lines, "didn't answer", self.app.review.answered_by)
+        return bool(reply.lines) or reply.stop("empty draft")
+
+    # after aim, so these run once on the text that's actually going out, rewrites included: the checks that need
+    # her helper model, then every per-line check one last time on exactly what gets sent
+    async def _verify(self, reply):
+        seen = self._seen(reply)
+        if reply.lines and reply.life:
+            wrong = await self.app.life.contradiction(reply.lines, reply.life)
+            if wrong:
+                Metrics.event("redo life story")
+                await self._retry_keeping(reply, say("persona.fix_life", fact=wrong), seen, "life story")
+        if reply.lines:
+            off = await self.app.coherence.check(reply.lines, reply.ctx.msgs)
+            if off:
+                Metrics.event("redo incoherent")
+                await self._retry_keeping(reply, say("coherence.fix", what=off), seen, "incoherent")
         if reply.lines and await self.app.policy.judged_unsafe(reply.lines, reply.channel):
             log.info("[%s] the safety check turned it down, trying again: %s", reply.tag, " | ".join(reply.lines))
             Metrics.event("redo not safe")
             first = list(reply.lines)
             reply.lines = await self._retry(reply, FIXES["not safe"], seen)
             if not reply.lines or await self.app.policy.judged_unsafe(reply.lines, reply.channel):
-                log.info("[%s] still not safe, staying quiet", reply.tag)
-                if reply.mode != "ambient" and self.cfg.REACTIONS:
-                    await self.app.reactions.react(reply.trigger)
-                return reply.stop("not safe")
+                return await self._give_up(reply, "not safe")
             if reply.clean_retry:
                 self.app.preferences.keep(reply, first, reply.lines, "not safe")
-        return bool(reply.lines) or reply.stop("empty draft")
+        return self._final_gate(reply, seen) or await self._give_up(reply, "held back")
+
+    async def _retry_keeping(self, reply, fix, seen, why):
+        first = list(reply.lines)
+        retry = await self._retry(reply, fix, seen)
+        if retry:
+            reply.lines = retry
+            if reply.clean_retry:
+                self.app.preferences.keep(reply, first, reply.lines, why)
+
+    async def _give_up(self, reply, why):
+        log.info("[%s] still no good reply (%s), staying quiet", reply.tag, why)
+        if reply.mode != "ambient" and self.cfg.REACTIONS:
+            await self.app.reactions.react(reply.trigger)
+        return reply.stop(why)
+
+    # what she's told that's never meant to come out in her words: her persona and how her notes are put together.
+    # the parts of her notes that are there to be used (what she planned to say, facts, what she looked up) are left
+    # out, so following her own plan isn't counted as copying
+    def _internal(self, reply):
+        notes = str(reply.notes or "")
+        for extra in reply.extras or ():
+            if extra:
+                notes = notes.replace(str(extra), "")
+        return notes + "\n" + str(reply.persona or "")
+
+    # nothing reaches the chat that any check would stop: a rewrite that skipped one, a copy of their words or of
+    # her notes, a blacklisted word, something not for this channel
+    def _final_gate(self, reply, seen):
+        lines = reply.lines
+        kept = self._sendable(reply, lines, seen)
+        if kept == lines:
+            return True
+        dropped = [ln for ln in lines if ln not in kept]
+        log.info("[%s] held back at the last check: %s", reply.tag, " | ".join(dropped))
+        Metrics.event("held back at the end")
+        reply.lines = kept if sum(map(len, kept)) >= 0.5 * sum(map(len, lines)) else []
+        return bool(reply.lines)
+
+    def _sendable(self, reply, lines, seen):
+        drafts = self.app.drafts
+        direct = self._asked_directly(reply)
+        copied = set(drafts.echoed(lines, seen)) | set(drafts.leaked(lines, self._internal(reply), seen))
+        return [
+            ln
+            for ln in lines
+            if ln not in copied
+            and not self.app.blacklist.found(ln)
+            and not ROBOTIC.search(ln)
+            and not SERVILE.search(ln)
+            and not LIST_LINE.match(ln)
+            and (reply.adult or not explicit(ln))
+            and not self.app.policy.breaks(ln, reply.channel, reply.minors)
+            and not self.app.identity.wrong(ln)
+            and not guard.gibberish(ln)
+            and ln not in drafts.repeated([ln], reply.channel)
+            and not (reply.baited and guard.plays_the_ai_game([ln]))
+            and not (direct and voice.opens_with_she(ln))
+        ]
 
     def _joking(self, reply):
         return reply.thought.reply_type == "joke" or reply.thought.mood in ("playful", "excited")
@@ -823,24 +885,9 @@ class ReplyPipeline(Component):
             work=self._big_ask(reply),
             joking=self._joking(reply),
             baited=bool(reply.baited),
+            internal=self._internal(reply),
         ):
-            copied = set(drafts.echoed(lines, seen))
-            kept = [
-                ln
-                for ln in lines
-                if ln not in copied
-                and not self.app.blacklist.found(ln)
-                and not ROBOTIC.search(ln)
-                and not SERVILE.search(ln)
-                and not LIST_LINE.match(ln)
-                and (reply.adult or not explicit(ln))
-                and not self.app.policy.breaks(ln, reply.channel, reply.minors)
-                and not self.app.identity.wrong(ln)
-                and not guard.gibberish(ln)
-                and ln not in drafts.repeated([ln], reply.channel)
-                and not (reply.baited and guard.plays_the_ai_game([ln]))
-                and not (direct and voice.opens_with_she(ln))
-            ]
+            kept = self._sendable(reply, lines, seen)
             lines = kept if sum(map(len, kept)) >= 0.5 * sum(map(len, lines)) else []
             if lines and drafts.problem(lines, seen, said=reply.said) == "off topic":
                 lines = []

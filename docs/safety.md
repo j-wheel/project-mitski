@@ -29,7 +29,8 @@
   friends list) or `DM_KEEP_PROMISES`. She never starts one with someone she knows is a minor, and not while she's
   busy. With `FEELINGS` on she also only starts one with people she likes (kept promises still go out). Unprompted
   dms from a user account are also the quickest way to get it flagged.
-- If someone sincerely asks whether she's a bot, she will lie about it.
+- If someone sincerely asks whether she's a bot, she's honest about it in her own style. Teasing like "ur such a bot"
+  just gets roasted back.
 - When someone asks what she knows about another person, she only shares harmless things (games, music, what they
   like). Age, location, relationships, job, school and private facts stay between her and that person.
 - People she hasn't talked to in `MEMORY_RETENTION_DAYS` (180) are forgotten.
@@ -38,8 +39,7 @@
   saved). Only messages said to her can change it. She never builds chemistry with or flirts
   with someone she knows is a minor, and disliking someone never lets her use slurs, threats or attacks on who
   they are.
-- Memory lives in `data/memory.db` (sqlite). An existing `memory.json` and `self.json` are moved into it on the
-  first start and renamed to `.migrated`.
+- What she remembers and where it's kept is in [Her memory](memory.md).
 - With `PREFERENCE_LOG` on, each time she throws a draft away and the redo passes, `data/preferences.jsonl` keeps
   both drafts with the prompt she saw (persona, recent chat and notes), for the
   [preference pass](training.md). Nothing is kept when someone she knows is a minor or anyone in

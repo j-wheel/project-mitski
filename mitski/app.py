@@ -3,6 +3,7 @@ import random
 import signal
 import sqlite3
 import sys
+import time
 
 import aiohttp
 import discord
@@ -105,6 +106,7 @@ class App:
         self.http = None
         self.loop = None
         self.started = False
+        self.up_since = time.monotonic()
         self.reload_requested = False
 
         self.clock = Clock(cfg.TIMEZONE)

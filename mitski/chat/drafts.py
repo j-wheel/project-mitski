@@ -22,6 +22,13 @@ AT_NAME = re.compile(r"(?<![\w@])@[A-Za-z][\w.]{1,31}")
 FILE_NAME = re.compile(r"\b[\w-]+\.(?:mp4|mov|webm|mkv|png|jpe?g|gif|webp|mp3|wav|ogg)\b", re.I)
 SPEAKER_PREFIX = re.compile(r"^\s*(?:assistant|user|bot)\s*:\s+", re.I)
 ECHO_WORDS = 4
+# a line of at least this many words, most of whose 4-word runs come from what others said, is a copy of them
+ECHO_GRAM = 4
+ECHO_STITCHED_WORDS = 8
+ECHO_COVER = 0.6
+# the same for a line that comes from her own notes or persona
+LEAK_WORDS = 6
+LEAK_COVER = 0.5
 MEDIA_TAG = re.compile(
     r"\[(?:youtube video|video|link|gif|image|screenshot|sticker|file|attachment|audio)\b[^\]]*\]", re.I
 )
@@ -29,6 +36,10 @@ MEDIA_TAG = re.compile(
 
 def _norm(text):
     return re.sub(r"[^\w]+", " ", text.lower()).strip()
+
+
+def _grams(words, n=ECHO_GRAM):
+    return {tuple(words[i : i + n]) for i in range(len(words) - n + 1)}
 
 
 class DraftFilter(Component):
@@ -98,11 +109,39 @@ class DraftFilter(Component):
                 return False
         return True
 
+    # a line that's their words back: one of their messages, a run of them, or bits of several stitched together
+    # (like "a / b / c", the way her notes quote a burst), in any order and with other people's messages in between
     def echoed(self, lines, msgs):
         theirs = list(dict.fromkeys(self.messages.text(m) for m in list(msgs) if m.author.id != self.me.id))[-40:]
         whole = {_norm(t) for t in theirs} | {_norm(line) for t in theirs for line in t.split("\n")}
         blob = " " + " ".join(_norm(t) for t in theirs) + " "
-        return [ln for ln in lines if len(_norm(ln)) >= 8 and (_norm(ln) in whole or f" {_norm(ln)} " in blob)]
+        grams = set().union(*(_grams(_norm(t).split()) for t in theirs)) if theirs else set()
+        out = []
+        for ln in lines:
+            norm = _norm(ln)
+            if len(norm) < 8:
+                continue
+            words = norm.split()
+            mine = _grams(words)
+            stitched = len(words) >= ECHO_STITCHED_WORDS and mine and len(mine & grams) / len(mine) >= ECHO_COVER
+            if norm in whole or f" {norm} " in blob or stitched:
+                out.append(ln)
+        return out
+
+    # a line lifted from what she's told (her notes, persona, a fix note) rather than said by her: most of its word
+    # runs are in that text and not in anything anyone said in the chat
+    def leaked(self, lines, internal, msgs=()):
+        if not internal:
+            return []
+        chat = set().union(*(_grams(_norm(self.messages.text(m)).split()) for m in msgs)) if msgs else set()
+        told = _grams(_norm(internal).split()) - chat
+        out = []
+        for ln in lines:
+            words = _norm(ln).split()
+            mine = _grams(words)
+            if len(words) >= LEAK_WORDS and mine and len(mine & told) / len(mine) >= LEAK_COVER:
+                out.append(ln)
+        return out
 
     def repeated(self, lines, channel):
         if channel is None:
@@ -123,9 +162,12 @@ class DraftFilter(Component):
         work=False,
         joking=False,
         baited=False,
+        internal="",
     ):
         if self.app.blacklist.found_in(lines):
             return "blacklisted"
+        if self.leaked(lines, internal, msgs):
+            return "leaked notes"
         if any(guard.gibberish(ln) for ln in lines):
             return "gibberish"
         if said and guard.laughing_at_nothing(lines, said, joking):

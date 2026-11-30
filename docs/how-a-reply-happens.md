@@ -2,29 +2,103 @@
 
 [Back to the README](../README.md)
 
-Every message goes through `chat/router.py`, which decides whether it's for her, a follow-up, something to
-overhear or nothing. Replies then run through `chat/pipeline.py` in fixed stages, each one timed:
+Her pipeline, from a message coming in to her reply going out: how a message is routed, the stages a reply goes
+through, what's in her prompt, and how everything shares one GPU. What she does at each step (and the options for it)
+is in [Everything she does](features.md), and how her memory works is in [Her memory](memory.md).
+
+## Table of Contents
+
+- [Where a message goes](#where-a-message-goes)
+- [The stages](#the-stages)
+- [Her prompt](#her-prompt)
+- [The GPU](#the-gpu)
+- [What !stats shows](#what-stats-shows)
+
+## Where a message goes
+
+Every message goes through `chat/router.py`:
+
+1. Messages in her channels and dms go into her chat history (`CHAT_HISTORY`). Then anything from bots, ignored
+   people and herself goes no further
+2. Commands are handled and go no further, and the log channel is never chatted in
+3. A dm gets a reply
+4. In a server, nothing happens while she's asleep or quiet there. A message that talks to her (a ping, a reply to
+   her, her name) gets a reply, and so does a follow-up from someone she's in a conversation with
+5. Everything else is overheard: her memory may learn from it, and her inner thoughts (behind the turn gate) decide
+   whether she joins in by herself
+
+A reply is queued as its own numbered job (`#12` in the log), one at a time per channel. She waits until she'd
+plausibly see it: right away when she's free, later when her routine has her busy, gaming or asleep.
+
+## The stages
+
+Replies run through `chat/pipeline.py` in fixed stages, each one timed:
 
 ```
 admit      is she allowed to answer (channel, quiet/asleep, too old)
 settle     wait for them to stop typing, read delay
 compose    build the context, plan (search, tools, reminders), write a draft
-polish     clean the draft, keep it in her own voice, retry if it echoes people or sounds like an assistant, check it answers the question
+polish     clean the draft, keep it in her own voice, retry if it echoes people, repeats her notes or sounds like an
+           assistant, check it answers the question
 aim        check who the draft is really for, rewrite it, drop it if it fits someone else or the chat moved on
+verify     on the final text: her life story, the coherence check and the safety check, then every per-line check
+           one last time on exactly what gets sent, so no rewrite skips one
 deliver    reply, ping or plain message, typed out line by line ("is typing" only shows here, never while the model works)
 aftercare  memory, reactions, dm follow-ups, the log channel
 ```
 
-`!stats` shows how long each stage takes on average, how many llm calls a reply costs, and how often each
-fallback fires (a redone draft, an answer retry, the rewrite in her style, a refocus, an explicit line held back, a
-line fixed because she talked about herself in third person), and whether she's resting and how much memory work
-is waiting for it. It also shows what the GPU spends its time on, per job: her replies, memory notes, inner
-thoughts, the planner, checks and so on. For each job it gives how many calls, how long they waited for the GPU
-and how long they ran, and the tokens in and out. It also says what was holding the GPU whenever a call had to
-wait, like "stuck behind: planner 14× (7s each)". Everything runs on one GPU, so that line tells you what to turn
-down when her replies get slow. Jobs that wait for a quiet GPU on purpose (practice, memory work) are marked as
-such. Those are also stopped half way when a reply needs the GPU, and go again once it's quiet (at most 3 times,
-then they're let finish); their line says how often that happened. Her memory is written to her as "you", and older
-memories that use her name are rewritten once on startup, after saving a copy as `data/memory.before-voice-fix.db`.
+During settle, while she "reads", the chat is already fetched, her memory of them looked up and her plan worked out,
+so most of the model work hides behind the delay a person would take anyway. Checks that need her helper model run
+in verify, after aim, so they're done once on the text that actually goes out instead of on a draft that might still
+be rewritten.
+
+## Her prompt
+
+Her prompt has three parts, in this order:
+
+1. The system prompt, which stays the same from reply to reply in a chat: her `PERSONA`, `IDENTITY_NOTE` and the
+   facts that never change, the core of her life story, the server's rules and what the channel is for, what she
+   remembers about herself, her own status, the server's emojis and the safety mode's rules
+2. The chat: up to `CONTEXT_MSGS` messages of the conversation (plus `CHANNEL_CONTEXT_MSGS` of the rest of the
+   channel), with names when several people are talking. Its start stays put until it grows too long, so it
+   doesn't shift with every new message
+3. Her notes, just before the newest message (`NOTES_PLACEMENT`): the time, where she is and who she's answering,
+   what she remembers about them, her mood and how her body feels, what she's doing, what her planner worked out,
+   what she looked up, and her reminder of who she is in long chats (`PERSONA_ANCHOR`)
+
+Because only the notes and the newest messages change, llama-server can reuse the rest from its cache. Before each
+reply the start of her prompt is sent ahead on its own, so the server keeps a checkpoint right in front of her
+notes. `!stats` shows how much of her prompts came from the cache.
+
+## The GPU
+
+Everything shares one GPU, so model calls take turns in `llm/gpu.py`, in this order:
+
+1. Her reply, and every check and rewrite of a reply that's past compose. A reply that's nearly out never waits
+   behind another chat's planning
+2. Helper work for replies being planned: her inner thoughts, the planner, untangling who's answering whom
+3. Background work: memory notes, rethinking people, server notes, practice, the drift check. It waits until nothing
+   more important has happened for `BACKGROUND_QUIET_SEC`, and is stopped half way whenever a reply needs the GPU,
+   then goes again once it's quiet. After 3 stops it's let finish, so it can't be put off forever
+
+Looking at images on her own model's server takes its turn the same way. Her chats share llama-server's slots, the
+most recent ones keeping theirs, and helper work always uses the last slot, so they don't wipe each other's cache
+(see [Setup](setup.md)).
+
 A model call that takes longer than `LLM_TIMEOUT_SEC` is given up on, and after `LLM_PAUSE_AFTER` failures in a row
 she stops calling the model for `LLM_PAUSE_SEC` instead of piling up requests on a stuck server.
+
+## What !stats shows
+
+`!stats` (or `!status`) shows:
+
+- How long she's been up, her reply latency, how many model calls a reply costs, and how long each stage takes on
+  average
+- How often each fallback fires: a redone draft, an answer retry, a refocus, a line held back at the last check
+- How much of her prompts came from the cache
+- What the GPU spends its time on, per job: how many calls, how long they waited and ran, the tokens in and out,
+  and for background work how often it was stopped for a reply
+- What was holding the GPU whenever a call had to wait, like "stuck behind: planner 14× (7s each)", which tells you
+  what to turn down when her replies get slow
+- Whether she's resting and how much memory work is waiting, her practice, the turn gate, gifs, her X account and the
+  drift check

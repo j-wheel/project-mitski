@@ -57,6 +57,7 @@ throwaway account and don't be surprised if it gets banned.
 - [Talking in vc](docs/voice.md)
 - [Commands](docs/commands.md)
 - [Safety and privacy](docs/safety.md)
+- [Her memory](docs/memory.md)
 - [How a reply happens](docs/how-a-reply-happens.md)
 - [Development](docs/development.md)
 - [Training her lora](docs/training.md)
