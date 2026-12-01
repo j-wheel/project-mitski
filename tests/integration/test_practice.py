@@ -149,3 +149,50 @@ def test_only_chats_that_end_with_her_reply_to_someone_are_used(tmp_path):
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\nnot json\n", encoding="utf-8")
     [chat] = chats_from(path)
     assert chat["real"] == "hey" and chat["turns"] == [["user", "hi"]]
+
+
+async def run_command(world, text):
+    from mitski.testing.fakes import FakeChannel, FakeMessage, settle
+
+    channel = getattr(world, "_log", None) or FakeChannel(world.client, world.guild, "her-log")
+    world._log = channel
+    await world.app.router.route(FakeMessage(channel, world.owner, text))
+    await settle(world.app)
+    return [m.content for m in channel.messages]
+
+
+async def test_the_practice_command_pauses_chat_and_practises_in_the_foreground(world):
+    old_chats(world, n=3)
+    world.app.cfg.PRACTICE_PER_DAY = 2
+    seen = []
+    script = world.app.llm.generate
+
+    async def generate(prompt, *args, **kwargs):
+        seen.append((kwargs.get("background"), world.app.maintenance.paused))
+        return await script(prompt, *args, **kwargs)
+
+    world.app.llm.generate = generate
+    checklist(world, lambda reply: reply == REAL)
+    world.replies += ["I think so."] * 6
+    said = await run_command(world, "!practice")
+    assert said[-2].startswith("**practice** 2 chats, 3 tries each · chat paused")
+    assert said[-1].startswith("**practice done** · 2 chats, 2 pairs kept")
+    assert seen and all(background is False and paused for background, paused in seen)
+    assert len(written(world)) == 2 and not world.app.maintenance.paused
+    assert "last !practice: 2 chats, 2 pairs kept" in world.app.practice.report()
+    said = await run_command(world, "!prac")
+    assert said[-1].startswith("already practised on 2 chats today")
+    world.replies += ["I think so."] * 3
+    said = await run_command(world, "!pt 1")
+    assert said[-1].startswith("**practice done** · 1 chats")
+
+
+async def test_the_practice_command_says_why_it_cant(world):
+    said = await run_command(world, "!practice")
+    assert said[-1].startswith("no train.jsonl to practise on")
+    old_chats(world)
+    world.app.cfg.PREFERENCE_LOG = False
+    said = await run_command(world, "!practice")
+    assert said[-1] == "PREFERENCE_LOG is off, so nothing she learns would be kept"
+    said = await run_command(world, "!practice stop")
+    assert said[-1] == "not practising"

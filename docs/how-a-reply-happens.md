@@ -74,12 +74,15 @@ notes. `!stats` shows how much of her prompts came from the cache.
 
 Everything shares one GPU, so model calls take turns in `llm/gpu.py`, in this order:
 
-1. Her reply, and every check and rewrite of a reply that's past compose. A reply that's nearly out never waits
+1. Replies someone is waiting on (pings, replies to her, dms), every model call from planning to the last check.
+   When she joins in by herself, her reply gets here once it's written, so a reply that's nearly out never waits
    behind another chat's planning
-2. Helper work for replies being planned: her inner thoughts, the planner, untangling who's answering whom
+2. Everything else in the foreground: her inner thoughts, planning a reply she's joining in with, untangling who's
+   answering whom
 3. Background work: memory notes, rethinking people, server notes, practice, the drift check. It waits until nothing
-   more important has happened for `BACKGROUND_QUIET_SEC`, and is stopped half way whenever a reply needs the GPU,
-   then goes again once it's quiet. After 3 stops it's let finish, so it can't be put off forever
+   more important has happened for `BACKGROUND_QUIET_SEC`, and is stopped half way when a reply needs the GPU (not
+   for her just reading along), then goes again once it's quiet. After 3 stops it's let finish, so it can't be put
+   off forever. While `!maintenance` has chat paused, its work goes first instead
 
 Looking at images on her own model's server takes its turn the same way. Her chats share llama-server's slots, the
 most recent ones keeping theirs, and helper work always uses the last slot, so they don't wipe each other's cache

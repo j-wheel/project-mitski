@@ -30,9 +30,6 @@ def supervise(argv):
         print("reloading mitski...", flush=True)
 
 
-# closing the terminal window, logging off or shutting down gives the process a few seconds: she uses them to save.
-# windows sends these as console events (elsewhere they're signals, App.run shuts down cleanly on them). ctrl+c is
-# left alone, it already shuts down cleanly
 CLOSE_EVENTS = (2, 5, 6)
 
 

@@ -19,8 +19,6 @@ class Downtime(Component):
         self.overdue = 0
         self.working = ""
         self.started = time.monotonic()
-        # what's still to do, kept in data/pending.json so closing her doesn't lose it: the saved-up jobs (each with
-        # a spec that can make it again) and where the people with unwritten notes last talked
         self.specs = {}
         self.file = JsonFile(app.cfg.paths.data_file("pending.json"))
         self.restored = ""
@@ -77,7 +75,6 @@ class Downtime(Component):
         except OSError:
             log.warning("couldn't save what's still to do", exc_info=True)
 
-    # after a restart: the jobs she hadn't got to yet, and the notes she still owed people
     def restore(self):
         data = self.file.load()
         jobs, notes = 0, 0
@@ -138,7 +135,7 @@ class Downtime(Component):
 
     async def tick(self):
         maintenance = getattr(self.app, "maintenance", None)
-        if self.working or (maintenance is not None and maintenance.running):
+        if self.working or (maintenance is not None and maintenance.running) or getattr(self.app, "stopping", False):
             return
         key, why = self._next()
         if key is None:

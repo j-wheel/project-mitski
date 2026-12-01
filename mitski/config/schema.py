@@ -645,6 +645,12 @@ SECTIONS = (
                 "DOWNTIME_MAX_WAIT_H", 12, "hours saved work waits at most, it runs anyway after that (one at a time)"
             ),
             Option(
+                "MAINTENANCE_MAX_MIN",
+                60,
+                "longest !maintenance keeps chat paused. after that she's back while it finishes in the background, "
+                "stepping aside for her replies. 0 = paused until it's done (!maintenance stop ends it any time)",
+            ),
+            Option(
                 "PRACTICE",
                 True,
                 "while she rests (DOWNTIME) with nothing else to do, she practises on her old chats (data/train.jsonl): "
@@ -1026,6 +1032,13 @@ SECTIONS = (
                 "anyone blocked, by her or by hand, is ignored like IGNORE_USERS. never the OWNER_ID account "
                 "(!block / !unblock / !blocked)",
             ),
+            Option(
+                "BLOCK_AT_HURT",
+                90,
+                "with BLOCKING and FEELINGS on, she blocks anyone who hurts her past this (0-100, see !feel), a little "
+                "while after. anyone already past it is blocked when she starts, one at a time. unblocking someone "
+                "lets go of the worst of it. 0 = off",
+            ),
         ),
     ),
     Section(
@@ -1079,6 +1092,26 @@ SECTIONS = (
                 "answer or react, did someone ask for her when she stayed quiet (data/turns.jsonl). it's for teaching "
                 "her when to join in later. never with minors or opted-out people",
             ),
+        ),
+    ),
+    Section(
+        "dashboard: a web page on this pc to watch her, change her settings, run commands and run her discord account "
+        "(see docs/dashboard.md)",
+        (
+            Option(
+                "DASHBOARD",
+                False,
+                "serve her dashboard while she runs (the link is in the console when she starts). the first time, "
+                "open it on this pc to choose its PIN, at least 6 characters, kept only as a salted hash in "
+                "data/dashboard.json",
+            ),
+            Option(
+                "DASHBOARD_HOST",
+                "127.0.0.1",
+                "where it listens. 127.0.0.1 = only this pc. 0.0.0.0 = other devices on your network too (they "
+                "still need the PIN)",
+            ),
+            Option("DASHBOARD_PORT", 5120, "its port: http://127.0.0.1:5120"),
         ),
     ),
     Section(

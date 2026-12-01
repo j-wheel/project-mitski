@@ -17,9 +17,6 @@ def herself(world):
     world.app.identity = Identity(cfg)
 
 
-# her own facts
-
-
 async def test_getting_her_own_age_wrong_is_redone(world):
     herself(world)
     world.replies += ["im 21 lol", "im 20 lol"]
@@ -44,9 +41,6 @@ async def test_wrong_things_she_remembers_about_herself_are_forgotten(world):
     ]
     world.app.memory.fix_own_voice()
     assert [f["text"] for f in own["facts"]] == ["plays cs2 a lot"]
-
-
-# random replies
 
 
 async def test_just_saying_hi_to_a_question_is_redone(world):
@@ -76,9 +70,6 @@ async def test_the_fit_check_runs_one_on_one_too(world):
     world.replies.append("ya i finished it")
     await world.send(world.people["anna"], "mitski did u finish the project")
     assert checked and world.sent_text() == ["ya i finished it"]
-
-
-# limits
 
 
 async def test_a_reply_cut_off_by_max_tokens_loses_the_unfinished_end(world, monkeypatch):
@@ -114,9 +105,6 @@ async def test_a_prompt_too_big_for_the_context_leaves_out_the_oldest_messages(w
     assert "message number 59" in text and "message number 0 " not in text
     llm.info.n_ctx = 0
     assert "message number 0 " in llm.prompt(turns, "persona", "notes")
-
-
-# memory
 
 
 async def test_she_reads_their_discord_profile(world):

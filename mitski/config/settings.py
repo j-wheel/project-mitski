@@ -43,6 +43,34 @@ def prefix_problem(prefix):
     return None
 
 
+LIVE_SETS = {
+    "CHANNELS": "channels",
+    "MUTED_CHANNELS": "muted",
+    "AMOD": "amod",
+    "IGNORE_USERS": "ignored",
+    "SLEEP_EXCLUDE": "sleep_exclude",
+    "VOICE_EXCLUDE": "voice_exclude",
+    "MEMORY_OPTOUT": "memory_optout",
+}
+
+
+def _comment_of(line):
+    quote, escaped = None, False
+    for i, c in enumerate(line):
+        if quote:
+            if escaped:
+                escaped = False
+            elif c == "\\" and quote == '"':
+                escaped = True
+            elif c == quote:
+                quote = None
+        elif c in "\"'":
+            quote = c
+        elif c == "#" and (i == 0 or line[i - 1].isspace()):
+            return line[i:]
+    return ""
+
+
 def _number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
@@ -51,7 +79,6 @@ def is_range(default):
     return isinstance(default, list) and len(default) == 2 and all(_number(v) for v in default)
 
 
-# a [min, max] setting: 1 or [1] means always 1, [1, 3] anything from 1 to 3, the wrong way round gets swapped
 def as_range(key, raw, default):
     values = list(raw) if isinstance(raw, (list, tuple)) else [raw]
     try:
@@ -241,16 +268,23 @@ class Settings:
         write_atomic(self.paths.config, text, newline)
         self._values[key] = list(values)
 
+    def refresh_live(self, key, before=()):
+        attr = LIVE_SETS.get(key)
+        if attr is not None:
+            live = object.__getattribute__(self, attr)
+            live.difference_update(int(v) for v in before)
+            live.update(int(v) for v in self._values[key])
+
     def save_value(self, key, value):
         body, newline = read_text(self.paths.config)
         lines = body.split("\n")
         doc = OPTIONS[key].doc
-        line = f"{key}: {template.value(value)}" + (f" # {doc}" if doc else "")
         span = yaml_key_span(lines, key)
         if span:
-            lines[span[0]] = line
+            comment = _comment_of(lines[span[1] - 1]) or _comment_of(lines[span[0]])
+            lines[span[0] : span[1]] = [f"{key}: {template.value(value)}" + (f" {comment}" if comment else "")]
         else:
-            lines.append(line)
+            lines.append(f"{key}: {template.value(value)}" + (f" # {doc}" if doc else ""))
         text = "\n".join(lines)
         if (yaml.safe_load(text) or {}).get(key) != value:
             raise ConfigError(f"couldn't write {key} to {self.paths.config}")

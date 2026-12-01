@@ -30,7 +30,6 @@ SCHEMA = {
     "additionalProperties": False,
 }
 
-# studying a server: rules and announcement channels are read properly, every other channel only skimmed
 RULES_WORDS = re.compile(r"rule|guideline|info|welcome|faq|read[-_ ]?me|start[-_ ]?here|about|important", re.I)
 NEWS_WORDS = re.compile(r"announce|news|update|event|changelog", re.I)
 IMPORTANT_MAX = 3
@@ -43,7 +42,6 @@ SKIM_CHARS = 600
 SKIM_LINE = 150
 PINS = 5
 PINS_CHARS = 1500
-# a pause between channels, so reading a whole server doesn't look like a scraper
 PACE_SEC = (2.0, 5.0)
 RULES_MAX = 12
 RULES_IN_PROMPT = 6
@@ -309,8 +307,6 @@ class ServerNotes(Component):
         who = "you" if author.id == me else self.messages.call(author)
         return f"{who}: {cut(text, limit)}"
 
-    # pinned messages are what a server wants people to see (rules, info, links), often posted by a bot, so they're
-    # read in every channel she looks at, bots and embeds included
     async def _pinned(self, c):
         pins = getattr(c, "pins", None)
         if not callable(pins):
@@ -394,7 +390,6 @@ class ServerNotes(Component):
         finally:
             self.studying.discard(guild.id)
 
-    # the rules she read replace the old ones, an empty answer keeps them (a skim can miss the rules channel)
     async def _learn(self, guild, out, names):
         entry, changes = self.entry(guild), []
         old = entry.get("rules") or []

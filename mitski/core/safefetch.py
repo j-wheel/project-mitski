@@ -12,16 +12,12 @@ from mitski.core import logs
 
 log = logs.get("fetch")
 
-# everything she opens from the internet goes through here. it only ever reads a web page as text into memory:
-# nothing is saved to disk, nothing is run (no browser, no javascript), and anything that isn't a plain page is
-# refused before its body is read
 MAX_BYTES = 1_500_000
 MAX_REDIRECTS = 3
 TIMEOUT = aiohttp.ClientTimeout(total=12, sock_connect=5, sock_read=8)
 PAGE_TYPES = ("text/html", "application/xhtml+xml", "text/plain")
 JSON_TYPES = ("application/json", "text/json")
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
-# files she never opens, whatever the server says they are
 FILE_EXT = re.compile(
     r"\.(?:exe|msi|msix|msp|appx|appxbundle|bat|cmd|com|scr|pif|cpl|ps1|psm1|psd1|vbs|vbe|js|jse|mjs|wsf|wsh|hta|"
     r"jar|class|apk|aab|xapk|ipa|dmg|pkg|mpkg|deb|rpm|snap|flatpak|appimage|sh|bash|run|bin|elf|so|dll|sys|drv|ocx|"
@@ -30,9 +26,7 @@ FILE_EXT = re.compile(
     r"svg|mp3|mp4|m4a|wav|flac|ogg|webm|mov|avi|mkv|png|jpe?g|gif|webp|bmp|ico|tiff?|heic|psd|ttf|otf|woff2?)$",
     re.I,
 )
-# the first bytes of executables, archives and documents, in case a server lies about what it sends
 MAGIC = (b"MZ", b"\x7fELF", b"PK\x03\x04", b"Rar!", b"7z\xbc\xaf", b"%PDF", b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe")
-# sites made to log the ip of whoever opens them, and their lookalike domains
 IP_LOGGERS = re.compile(
     r"(?:^|\.)(?:grabify|iplogger|iplis|ipgrabber|ipgraber|2no|yip|blasze|ezstat|whatstheirip|ps3cfw|bmwforum|"
     r"leancoding|spottyfly|stopify|freegiftcards|quickmessage|fortnight|fortnitechat|joinmy|curiouscat|catsnthings|"
@@ -50,7 +44,6 @@ class Fetched:
     text: str
 
 
-# unsafe: refused to keep her safe (a download, an ip logger...), otherwise the page just didn't load
 class Refused(Exception):
     def __init__(self, why, unsafe=False):
         super().__init__(why)
@@ -67,8 +60,6 @@ def public_ip(text):
     return ip.is_global and not ip.is_multicast
 
 
-# why a link isn't opened, or None when it's fine to try. the address it really goes to is checked again when it
-# connects (PublicOnly), and every redirect goes through this too. local_ok lets 127.0.0.1 through, only for tests
 def unsafe(url, local_ok=False):
     try:
         parts = urlsplit(url)
@@ -201,7 +192,6 @@ class SafeFetcher:
         return b"".join(chunks)
 
 
-# the pages that came back within deadline seconds (None for the rest), so one slow site never holds her up
 async def get_all(fetcher, urls, limit=3, deadline=None):
     async def one(u):
         try:

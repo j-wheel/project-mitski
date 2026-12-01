@@ -160,8 +160,6 @@ class TurnGate(Component):
             vector = vectors[0]
         return self.model.chance(vector, structure(lines, self.app.addressing.her_names()))
 
-    # the cheap gate first, the turn lora for anything it doesn't clearly rule out. (None, None) = no answer,
-    # her thoughts fall back to their old rhythm
     @gpu.as_job("turn gate")
     async def decide(self, window):
         quick = await self.chance(window)

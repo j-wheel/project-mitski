@@ -14,7 +14,6 @@ log = logs.get("threads")
 WINDOW = 20
 ASK_RECENT = 10
 BUSY_PEOPLE = 3
-# json mode lets the model spread its answer over lines with indents, about 25-30 tokens per link
 TOKENS_BASE = 60
 TOKENS_PER_LINE = 32
 
@@ -41,7 +40,6 @@ class Threads(Component):
         msgs = list(msgs)[-WINDOW:]
         if not self.on or not msgs or not self.busy(msgs):
             return
-        # her early look while reading and the real build can ask at the same time: the second waits and reuses it
         async with self.locks[msgs[-1].channel.id]:
             await self._link(msgs)
 

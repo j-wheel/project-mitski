@@ -184,6 +184,12 @@ GROUPS = (
                 "pause chat and run queued memory work now (servers: also look around every server)",
             ),
             Command(
+                "practice",
+                ("prac", "pt", "practise"),
+                "[n|stop|status]",
+                "pause chat and practise now on what's left of today's PRACTICE_PER_DAY (or n chats), for training",
+            ),
+            Command(
                 "models",
                 ("mdl", "loaded"),
                 "",
@@ -191,6 +197,12 @@ GROUPS = (
             ),
             Command("prefix", ("px", "setprefix"), "[new]", "show or change what commands start with"),
             Command("reload", ("r", "restart"), "", "restart her: reloads her code, config, prompts and services"),
+            Command(
+                "shutdown",
+                ("off", "sd"),
+                "",
+                "turn her off: she finishes what she's in the middle of, saves and goes offline (no memory maintenance)",
+            ),
             Command("help", ("h", "commands"), "[command]", "the list of commands, or more about one of them"),
         ),
     ),
@@ -237,7 +249,6 @@ def _details(c, prefix):
     return f"{_usage(c, prefix)}\n{c.about}" + (f"\n-# also {aliases}" if aliases else "")
 
 
-# what amods can use, and how those commands read for them (themselves, or people in the server they ask in)
 AMOD = {
     "mem": ("[who]", "what she remembers about you, or someone in this server"),
     "feel": ("[who]", "how she feels about you, or someone in this server"),

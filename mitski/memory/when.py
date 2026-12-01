@@ -1,8 +1,6 @@
 import datetime as dt
 import re
 
-# when something someone brings up happened ("last week", "yesterday", "3 days ago", "on monday", "in march",
-# "last summer"), as a (start, end) window of unix times, so recall looks there first. None when nothing says when
 DAY = 86400
 WORD_NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "couple": 2, "few": 3}
 UNITS = {"day": 1, "week": 7, "month": 30, "year": 365}

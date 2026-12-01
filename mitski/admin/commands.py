@@ -1,3 +1,4 @@
+import asyncio
 import re
 import tempfile
 import time
@@ -16,7 +17,6 @@ from mitski.core import logs
 from mitski.core.component import Component
 from mitski.core.text import SNOWFLAKE, cut
 from mitski.llm import loaded
-from mitski.memory.maintenance import PAUSE_MAX_MIN
 from mitski.reminders.timing import describe
 from mitski.social.away import ALL
 from mitski.social.feelings import BOUNDS, EVENTS_KEPT, fresh_regard
@@ -26,6 +26,7 @@ log = logs.get("commands")
 CHUNK = 1900
 HOURS = re.compile(r"(?<![\d.])(\d{1,2}(?:\.\d+)?)(?![\d.])")
 SMALL_NUMBER = re.compile(r"(?<!\d)\d{1,6}(?!\d)")
+PRACTICE_MAX = 200
 NUMBERS = re.compile(r"(?<![\w<@#&:])\d+(?!\w)")
 CANCEL_WORDS = re.compile(r"\b(?:cancel|remove|delete|forget)\b")
 MEMORY_COMMANDS = {"mem", "forget", "note", "set"}
@@ -156,7 +157,6 @@ class AdminCommands(Component):
             await self.reply(msg.channel, "\n".join(await self._as_amod(call, msg.author)))
         return True
 
-    # amods get a few look-up commands: about themselves, or anyone in the server they ask in. no servers, no edits
     async def _as_amod(self, call, author):
         if call.name == "help":
             return [help_text(self.cfg.COMMAND_PREFIX, call.rest, amod=True)]
@@ -187,7 +187,6 @@ class AdminCommands(Component):
             return [self.app.feelings.describe_person(d, uid)]
         return [memory.describe(d)]
 
-    # who an amod asked about: themselves, or someone in the server the command was run in (nobody else in dms)
     async def _amod_target(self, word, author, channel):
         word = word.strip()
         if word.lower() in ("me", "myself"):
@@ -627,6 +626,34 @@ class AdminCommands(Component):
         missing = [e for e in entries if e not in gone]
         return [f"- `{e}`" for e in gone] + [f"`{e}` not on it" for e in missing]
 
+    async def _practice(self, call):
+        maintenance, practice, word = self.app.maintenance, self.app.practice, call.rest.strip().lower()
+        practising = maintenance.running and maintenance.kind == "practice"
+        if word in ("stop", "cancel", "off"):
+            return [maintenance.stop() if practising else "not practising"]
+        if word in ("status", "st"):
+            return [maintenance.report() if practising else practice.report()]
+        if maintenance.running:
+            return [maintenance.report()]
+        problem = practice.problem()
+        if problem:
+            return [problem]
+        found = SMALL_NUMBER.search(word)
+        count = min(int(found.group(0)), PRACTICE_MAX) if found else practice.left_today()
+        if count <= 0:
+            done = self.cfg.PRACTICE_PER_DAY
+            return [f"already practised on {done} chats today (PRACTICE_PER_DAY), `{call.cmd} <n>` for more"]
+        channel = call.channel
+
+        async def report(text):
+            await self.reply(channel, text)
+
+        maintenance.start_practice(report, count)
+        limit = maintenance.pause_min
+        until = f"max {limit:g} min" if limit > 0 else "until it's done"
+        each = max(1, int(self.cfg.PRACTICE_REPLIES))
+        return [f"**practice** {count} chats, {each} tries each · chat paused ({until}) · `{call.cmd} stop` to end"]
+
     async def _maintenance(self, call):
         maintenance, word = self.app.maintenance, call.rest.strip().lower()
         if word in ("stop", "cancel", "off"):
@@ -645,13 +672,23 @@ class AdminCommands(Component):
             f"{len(todo['guilds'])} servers" if todo["guilds"] else "",
         ]
         listed = ", ".join(j for j in jobs if j) or "nothing queued, just saving"
-        return [f"**maintenance** {listed} · chat paused (max {PAUSE_MAX_MIN} min) · `{call.cmd} stop` to end"]
+        limit = maintenance.pause_min
+        until = f"max {limit:g} min" if limit > 0 else "until it's done"
+        return [f"**maintenance** {listed} · chat paused ({until}) · `{call.cmd} stop` to end"]
 
     async def _models(self, call):
         return await loaded.describe(self.app)
 
     async def _help(self, call):
         return [help_text(self.cfg.COMMAND_PREFIX, call.rest)]
+
+    async def _shutdown(self, call):
+        if self.app.stopping:
+            return ["already shutting down"]
+        log.info("shutting down (%s)", call.cmd)
+        asyncio.get_running_loop().create_task(self.app.shut_down(call.channel))
+        busy = self.app._busy_with()
+        return ["finishing up, then off" + (f" ({', '.join(busy)})" if busy else "")]
 
     async def _reload(self, call):
         log.info("reloading (%s)", call.cmd)

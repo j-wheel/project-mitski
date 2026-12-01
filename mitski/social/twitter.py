@@ -21,8 +21,6 @@ from mitski.social.routine import ASLEEP
 
 log = logs.get("twitter")
 
-# her X (twitter) account, through X's official api with the account labelled as automated there (settings ->
-# your account -> account information -> automation). she posts a few times a day from her own life
 API = "https://api.x.com/2/tweets"
 TIMEOUT = aiohttp.ClientTimeout(total=20)
 KEYS = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET")
@@ -36,7 +34,6 @@ LINK = re.compile(r"https?://\S+|www\.\S+", re.I)
 MENTION = re.compile(r"(?<!\w)@\w+")
 HASHTAG = re.compile(r"(?<!\w)#\w+")
 WORDS = re.compile(r"[a-z0-9']+")
-# what X's errors mean for whoever set the account up
 FIXES = (
     (
         "oauth1-permissions",
@@ -51,7 +48,6 @@ def _pct(value):
     return quote(str(value), safe="~-._")
 
 
-# OAuth 1.0a (HMAC-SHA1) for X's user context. for a json body only the query and oauth_ values are signed
 def oauth_header(method, url, keys, params=None, nonce=None, stamp=None):
     api_key, api_secret, token, token_secret = keys
     oauth = {
@@ -127,7 +123,7 @@ class Twitter(Component):
         self.data["next_at"] = time.time() + random.uniform(0.6, 1.4) * gap
 
     def due(self):
-        if not self.on or time.time() < self.paused_until:
+        if not self.on or time.time() < self.paused_until or self.app.maintenance.paused:
             return False
         self._new_day()
         if self.data.get("count", 0) >= self.data.get("goal", 0):

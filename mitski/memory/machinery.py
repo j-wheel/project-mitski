@@ -1,9 +1,5 @@
 import re
 
-# nothing about her being an ai, how she's made or what she runs on ever goes into her memory: not from anyone, not
-# in any form. this finds that talk, in chat messages before her memory sees them and in what it writes after
-
-# always about that, whoever it's about
 STRONG = re.compile(
     r"\ba\.i\.?(?!\w)|(?<!ai )\bai\b(?!\s+(?:que|meu|minha|deus|credo|n[aã]o|sim|ai|ui|caramba|m[aã]e|pai)\b)"
     r"|artificial intelligence|\bchat\s?bots?\b|\bself-?bots?\b|\brobots?\b|\bclankers?\b|\b\d{2}:\d{2}:\d{2}\s+(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)\s+\w+"
@@ -26,8 +22,6 @@ STRONG = re.compile(
     r"|\bmitski'?s?\s+(?:\w+\s+)?(?:gpu|vram|cpu|ram|hardware|specs|pc|computer|weights)\b",
     re.I,
 )
-# about that only when it's tied to her: her pc or memory ("your memory", "ur pc", "mitski's settings"), her
-# running ("you crashed", "u lagging", "mitski is offline"), or someone working on her ("they updated you")
 THINGS = (
     r"(?:gpus?|graphics cards?|rtx\s?\d{4}|\d{4}\s?ti|[345]090|nvidia|cpu|ram|hardware|specs?|pc|computer|models?"
     r"|code|scripts?|memory|memories|settings|config|commands?|versions?|uptime|latency|prompts?)"
@@ -88,8 +82,6 @@ class Machinery:
         kept = [s for s in SENTENCE.split(text) if s.strip() and not self.found(s)]
         return " ".join(kept).strip()
 
-    # what her memory model wrote, without any of it: a fact, joke or thread about it goes, a long text like a summary
-    # or a portrait only loses the sentences about it
     def scrub(self, value):
         if isinstance(value, str):
             return self.clean_text(value)

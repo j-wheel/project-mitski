@@ -17,16 +17,13 @@ log = logs.get("life")
 DEFAULT = Path(__file__).with_name("life_default.yaml")
 WORD = re.compile(r"[a-zà-ÿ0-9']+")
 STOP = {"the", "and", "you", "your", "with", "for", "what", "that", "this", "are", "was", "about", "how", "do", "does"}
-# how well a message has to fit an entry: a key it says is a strong sign, a shared word a weak one
 KEY_HIT = 3.0
 WORD_HIT = 1.0
 NEEDED = 3.0
 ASKED_NEEDED = 2.0
-# entries far behind the best match are left out
 CLOSE_TO_BEST = 0.4
 MEANING_WEIGHT = 6.0
 MEANING_MIN = 0.45
-# her own claims about her life: only then is a reply checked against what's true about her
 SELF_TALK = re.compile(
     r"\b(?:i|im|i'm|ive|i've|id|i'd|my|mine|me|myself|we|our)\b.{0,40}?"
     r"\b(?:am|was|were|have|had|got|love|like|hate|live|grew|born|went|go|play|study|work|fav|favou?rite|is|are)\b"
@@ -80,8 +77,6 @@ def parse(data):
     return core, out
 
 
-# her life story (config/life.yaml): a short core that's always in her prompt, and entries that only come in when
-# they fit what's being talked about, so she answers questions about herself the same way every time
 class Life(Component):
     def __init__(self, app):
         super().__init__(app)
@@ -110,7 +105,6 @@ class Life(Component):
     def core_line(self):
         return say("persona.life_core", core=self.core) if self.on and self.core else ""
 
-    # her own name says nothing about what's being asked ("mitski whats ur fav food"), so it's left out
     def _without_her_name(self, text):
         names = getattr(getattr(self.app, "messages", None), "own_names", lambda: [])() or []
         for name in sorted({str(n) for n in names if n and len(str(n)) >= 3}, key=len, reverse=True):
@@ -147,7 +141,6 @@ class Life(Component):
         cut_off = max(needed, best * CLOSE_TO_BEST)
         return [self.entries[i] for i in ranked[:n] if scores[i] >= cut_off]
 
-    # her life story's own vectors, made once per text: they aren't memories, so the memory cache would drop them
     async def _vectors(self, embed):
         missing = [e.text for e in self.entries if e.text not in self.vectors]
         if missing:
@@ -166,8 +159,6 @@ class Life(Component):
     def talks_about_herself(lines):
         return any(SELF_TALK.search(ln or "") for ln in lines)
 
-    # does her draft say something about her life that isn't true? only asked when it's about herself and there's
-    # something in her life story about it, and the helper only answers a yes/no and the true fact
     @gpu.as_job("life check")
     async def contradiction(self, lines, entries):
         if not (self.cfg.LIFE_CHECK and entries and lines and self.talks_about_herself(lines)):

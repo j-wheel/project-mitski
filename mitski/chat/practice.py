@@ -14,17 +14,14 @@ from mitski.llm import gpu
 log = logs.get("practice")
 
 CHAT_CHARS = 2500
-# nine true/false answers, with room for json spread over lines
 CHECKLIST_TOKENS = 220
 SAME_CHANNEL = 0
-# her real reply has to score this much better than her worst practice one before they become a pair
 MARGIN = 0.2
 WORST_AT_MOST = 0.75
 KEPT_DONE = 20000
 
 
 def her_lines(app, text, channel_id=SAME_CHANNEL):
-    # cleaned up like a draft of hers, and a broken line (a loop, keyboard mash) never counts
     return [ln for ln in app.drafts.tidy(text, channel_id) if not guard.gibberish(ln)]
 
 
@@ -97,6 +94,16 @@ class Practice(Component):
     def wants(self):
         return self.on and self._state()["today"] < int(self.cfg.PRACTICE_PER_DAY)
 
+    def left_today(self):
+        return max(0, int(self.cfg.PRACTICE_PER_DAY) - self._state()["today"])
+
+    def problem(self):
+        if not self.cfg.PREFERENCE_LOG:
+            return "PREFERENCE_LOG is off, so nothing she learns would be kept"
+        if not self.source.exists():
+            return f"no {self.source.name} to practise on (python -m training.prep_data makes it)"
+        return None
+
     def _pick(self, rng):
         if self.chats is None:
             self.chats = chats_from(self.source)
@@ -119,8 +126,9 @@ class Practice(Component):
         state["today"] += 1
         prompt = self.llm.fmt.chat(chat["system"], chat["turns"], chat["notes"])
         tries = []
+        background = not gpu.FORCED.get()
         for _ in range(max(1, int(self.cfg.PRACTICE_REPLIES))):
-            text = await self.llm.generate(prompt, background=True, cache_key="practice")
+            text = await self.llm.generate(prompt, background=background, cache_key="practice")
             reply = "\n".join(her_lines(self.app, text)).strip()
             if reply and reply.lower() != chat["real"].lower() and reply not in tries:
                 tries.append(reply)
@@ -168,6 +176,8 @@ class Practice(Component):
         if not self.source.exists():
             return f"practice: no {self.source.name} to practise on"
         s = self._state()
+        last = getattr(self.app.maintenance, "last_practice", "")
         return (
             f"practice: {s['today']} chats today (at most {self.cfg.PRACTICE_PER_DAY}), {s['pairs']} pairs kept so far"
+            + (f", last !practice: {last}" if last else "")
         )

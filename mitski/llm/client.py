@@ -19,7 +19,6 @@ log = logs.get("llm")
 
 THINKING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0, "presence_penalty": 1.0}
 OPENAI_NAMES = {"openai", "openai-compatible", "oai", "ollama", "lmstudio", "lm studio", "vllm"}
-# openai's own api takes at most 4 stop strings
 OPENAI_STOPS = 4
 REFUSED = re.compile(r"lora|adapter|slot", re.I)
 BACKGROUND_TIMEOUT = 3
@@ -27,7 +26,6 @@ SLOW_SEC = 20.0
 SLOW_TOKENS_PER_SEC = 5.0
 CHARS_PER_TOKEN = 3.0
 CTX_MARGIN = 256
-# DRY only looks this many tokens back: her own reply and the end of the chat, not the whole prompt
 DRY_RANGE = 256
 SMALL_CTX = 12288
 SENTENCE_END = re.compile(r"[.!?…](?=\s|$)")
@@ -104,7 +102,6 @@ def is_turns_lora(path):
     return "turns" in os.path.basename(str(path or "")).lower()
 
 
-# how likely the one token the turn lora wrote was "speak" rather than "quiet", from llama-server's n_probs
 def speak_share(data, tokens):
     probs = (data or {}).get("completion_probabilities") or []
     if not probs or len(tokens) != 2:
@@ -114,7 +111,6 @@ def speak_share(data, tokens):
     for p in [first, *(first.get("top_logprobs") or first.get("top_probs") or [])]:
         if "id" in p and ("logprob" in p or "prob" in p):
             seen[p["id"]] = math.exp(p["logprob"]) if "logprob" in p else p["prob"]
-    # older llama-server builds give the tokens as text with "probs" instead of ids
     for p in first.get("probs") or []:
         word = str(p.get("tok_str", "")).strip().lower()
         for tid, label in tokens:
@@ -124,7 +120,6 @@ def speak_share(data, tokens):
     return speak / (speak + quiet) if speak + quiet > 0 else None
 
 
-# an openai-style answer in the shape the rest of her code reads from llama-server
 def from_openai(data):
     data = data if isinstance(data, dict) else {}
     choice = (data.get("choices") or [{}])[0]
@@ -158,13 +153,7 @@ def from_openai(data):
 TURN_PROBS = 10
 WAITED_SEC = 1.0
 JOBS_SHOWN = 8
-# a hybrid model (like qwen 3.5) can't pick a cached prompt back up just anywhere, only where llama-server saved a
-# checkpoint, and it saves those at the end of a prompt. her notes sit near the end and change every reply, so the
-# start of her prompt goes in on its own first (prompt only, nothing written): that leaves a checkpoint right in
-# front of the notes, and the next reply in the chat only has to read what's new
 PRIME_MIN_TOKENS = 256
-# background work (memory notes and such) is dropped half way when a reply needs the gpu, and goes again once it's
-# quiet. after this many times it's let finish, so it can't be put off forever in a busy chat
 DROP_MAX = 3
 DROPPED = object()
 
@@ -263,8 +252,6 @@ class LlamaClient(Component):
     def qwen(self):
         return self.fmt.family == "qwen"
 
-    # LLM_API: llama-server (raw prompts, her loras, slots, the turn lora) or openai, any server with an
-    # openai-style /v1/chat/completions (ollama, lm studio, vllm, koboldcpp, a hosted api): chat messages only
     @property
     def openai(self):
         return str(self.cfg.LLM_API or "").strip().lower() in OPENAI_NAMES
@@ -311,7 +298,6 @@ class LlamaClient(Component):
         out.update(prompt=stable, n_predict=0)
         return out
 
-    # dropping the request makes llama-server stop working on it
     async def _post_unless_wanted(self, payload, timeout, lock):
         if lock is None:
             return await asyncio.wait_for(self._post(payload), timeout)
@@ -438,7 +424,6 @@ class LlamaClient(Component):
         if temperature is not None:
             payload["temperature"] = temperature
         if self.info.lora or self.info.turns:
-            # her style lora only for her own words, the turn lora only for deciding when to join in
             scale = 0.0 if helper or turns else (self.cfg.LORA_SCALE if lora_scale is None else lora_scale)
             payload["lora"] = [{"id": i, "scale": scale} for i in self.info.lora] + [
                 {"id": i, "scale": 1.0 if turns else 0.0} for i in self.info.turns
@@ -486,7 +471,6 @@ class LlamaClient(Component):
                 self.info.n_ctx,
                 payload["n_predict"],
             )
-        # background: her own voice for something that can wait (practice), so real replies always go first
         priority = gpu.BACKGROUND if background else None if helper else gpu.REPLY
         background = background or (helper and gpu.PRIORITY.get() == gpu.BACKGROUND)
         timeout = self.cfg.LLM_TIMEOUT_SEC * (BACKGROUND_TIMEOUT if background else 1)
@@ -514,16 +498,20 @@ class LlamaClient(Component):
             drops += 1
             self.gpu_use.dropped(job, time.monotonic() - sent)
             log.info(
-                "stopped a %s call %.0fs in so a reply could go first, it goes again once it's quiet (%d/%d)",
+                "stopped a %s call %.0fs in so a reply could go first, it goes again once it's quiet (%d/%d%s)",
                 job,
                 time.monotonic() - sent,
                 drops,
                 DROP_MAX,
+                ", next time it's let finish" if drops >= DROP_MAX else "",
             )
         self.breaker.worked()
         took = time.monotonic() - sent
         counted = with_primed(data, primed)
         self.gpu_use.add(job, sent - start, took, counted, background, behind)
+        activity = getattr(self.app, "activity", None)
+        if activity is not None:
+            activity.note("gpu", took / 60)
         self._note_cache(counted, helper or priority == gpu.BACKGROUND)
         if took >= SLOW_SEC:
             self._slow(took, counted, "think" if thinking else "helper" if helper else "reply")
@@ -645,8 +633,6 @@ class LlamaClient(Component):
             tokens = (await r.json(content_type=None)).get("tokens") or [] if r.status == 200 else []
         return int(tokens[0]) if tokens else None
 
-    # one call for the whole thought: in pieces, each piece read the whole prompt again whenever another helper job
-    # had used the slot in between, and waited its turn for the gpu again
     async def think(self, prompt, budget=800, chunk=None):
         chunk = chunk or budget
         thought, used = "", 0
@@ -700,7 +686,6 @@ class LlamaClient(Component):
                 raise template.TemplateError(f"/apply-template said {r.status}")
             return str((await r.json(content_type=None)).get("prompt") or "")
 
-    # PROMPT_FORMAT: auto, from the model's own chat template
     async def _learn_format(self, props):
         try:
             pieces = await template.learn(self._apply_template, bos=str(props.get("bos_token") or ""))

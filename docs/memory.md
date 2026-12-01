@@ -76,8 +76,9 @@ rethought right away so nothing gets dropped before it's tidied. Work that's sti
 `data/pending.json`, so a restart doesn't lose it.
 
 `!maintenance` runs all of that now: everything saved up, notes on everyone with something new, and a save
-(`!maintenance servers` also looks around every server). She's away from chat while it runs, at most 30 minutes, and
-`!maintenance stop` ends it early.
+(`!maintenance servers` also looks around every server). While it runs she's away from chat: no replies, no joining
+in, reactions, vc or tweets of her own. After `MAINTENANCE_MAX_MIN` (60, 0 = until it's done) she's back while it
+finishes in the background, stepping aside for her replies. `!maintenance stop` ends it early.
 
 People she hasn't talked to in `MEMORY_RETENTION_DAYS` are forgotten, and chat messages are dropped after
 `CHAT_HISTORY_DAYS`.

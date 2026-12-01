@@ -98,7 +98,6 @@ RUN_TOGETHER_CHANCE = 0.5
 def _without_apostrophe(m):
     if m.group(0).lower() in KEEP_APOSTROPHE:
         return m.group(0)
-    # nobody types "Im": without the apostrophe it's "im" (and "IM" when shouting, which this never sees)
     word = "i" if m.group(1) == "I" else m.group(1)
     return word + m.group(2)
 

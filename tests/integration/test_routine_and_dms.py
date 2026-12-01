@@ -7,8 +7,6 @@ import pytest
 from mitski.social import routine as rt
 from mitski.testing.fakes import FakeChannel, FakeDM, FakeMessage, settle
 
-# busy she only looks now and then
-
 
 class MovingClock:
     def __init__(self, step=60):
@@ -161,9 +159,6 @@ async def test_admin_commands_show_and_change_the_routine(world):
     assert "at the dentist until" in log.messages[-1].content
     await world.app.router.route(FakeMessage(log, world.owner, "!free 20"))
     assert routine.free
-
-
-# dms she starts herself
 
 
 @pytest.fixture

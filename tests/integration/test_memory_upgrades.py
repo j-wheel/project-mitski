@@ -1,6 +1,7 @@
 import time
 from datetime import UTC, datetime, timedelta
 
+from mitski.memory.when import window
 from mitski.testing.fakes import FakeMessage
 
 
@@ -69,9 +70,14 @@ async def test_a_question_about_when_finds_the_talk_from_then(world):
     memory, anna = world.app.memory, world.people["anna"]
     d = person(world, anna)
     now = time.time()
+
+    def middle(words):
+        start, end = window(words, world.app.clock.now())
+        return (start + end) / 2
+
     d["episodes"] = [
-        {"id": 1, "t": now - 9 * 86400, "summary": "anna told you about her concert", "sid": 1},
-        {"id": 2, "t": now - 86400 - 3600, "summary": "anna showed you her new pasta recipe", "sid": 2},
+        {"id": 1, "t": middle("last week"), "summary": "anna told you about her concert", "sid": 1},
+        {"id": 2, "t": middle("yesterday"), "summary": "anna showed you her new pasta recipe", "sid": 2},
         {"id": 3, "t": now - 30 * 86400, "summary": "anna ranted about her exams", "sid": 3},
     ]
     assert (await memory.search(d, "what did we talk about yesterday", 3))[0][1]["id"] == 2

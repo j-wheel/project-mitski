@@ -227,8 +227,6 @@ def markdown(text, names, images=True):
     return out, jumbo
 
 
-# ---- the page ----
-
 CSS = """
 @page { size: A4; margin: 0; }
 html, body { margin: 0; background: #313338; -webkit-print-color-adjust: exact; print-color-adjust: exact; }

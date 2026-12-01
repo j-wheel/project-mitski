@@ -163,6 +163,7 @@ class FakeMessage:
         self.reactions = []
         self.type = discord.MessageType.default
         self.created_at = datetime.now(UTC)
+        self.edited_at = None
         self.reference = FakeReference(reference) if isinstance(reference, FakeMessage) else None
         self.jump_url = f"https://discord.com/channels/0/{channel.id}/{self.id}"
         channel.messages.append(self)
@@ -207,6 +208,8 @@ class FakeRelationship:
     def __init__(self, client, user, kind=discord.RelationshipType.incoming_request, fails=None):
         self.client, self.user, self.type, self.fails = client, user, kind, fails
         self.accepted = 0
+        self.nick = ""
+        self.since = None
         client.relationships.append(self)
 
     async def accept(self):
@@ -214,6 +217,9 @@ class FakeRelationship:
             raise self.fails
         self.accepted += 1
         self.type = discord.RelationshipType.friend
+
+    async def delete(self):
+        self.client.relationships.remove(self)
 
 
 class FakeClient:

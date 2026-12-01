@@ -104,3 +104,24 @@ def test_helper_calls_for_replies_are_never_stopped(make_cfg):
     asyncio.run(go())
     assert ("dropped", "notes") not in log
     assert log.index(("done", "notes")) < log.index(("start", "reply"))
+
+
+def test_her_reading_along_doesnt_stop_background_work(make_cfg):
+    client = LlamaClient(App(make_cfg()))
+    log = []
+    client._post = server(log, slow=0.2)
+
+    @gpu.as_job("thoughts")
+    async def thought():
+        return await client.generate("thinking", helper=True)
+
+    async def go():
+        first = asyncio.ensure_future(notes(client))
+        await asyncio.sleep(0.05)
+        await thought()
+        await first
+
+    asyncio.run(go())
+    assert ("dropped", "notes") not in log
+    assert log.index(("done", "notes")) < log.index(("start", "thinking"))
+    assert "memory notes" not in client.gpu_use.jobs or not client.gpu_use.jobs["memory notes"]["dropped"]

@@ -83,13 +83,27 @@ command                     alias   what it does
 !models                     !mdl    the models and loras she has loaded right now and what each is for (asks the servers live)
 !maintenance [servers]      !mt     pause chatting and run her memory work now (see below), servers: also look around every server
 !maintenance stop|status            end it early, or see what it's doing
+!practice [n]               !prac   pause chatting and practise now: what's left of today's PRACTICE_PER_DAY, or n chats
+!practice stop|status               end it early, or see how far she is
 !prefix [new]               !px     show or change what commands start with
 !reload                     !rl     restart her: reloads her code, config, prompts and everything she runs
+!shutdown                   !off    turn her off: she finishes what she's in the middle of, saves and goes offline
 !help [command|group]       !h      the commands in short, or more about one command or group
 ```
 
 `!reload` restarts her in place: `python -m mitski` runs her in a child process and starts her again when she
 reloads, so it works from any terminal or launcher. llama-server and the voice server keep running.
+
+`!practice` runs her practice now instead of waiting for her to rest, with chat paused the same way as
+`!maintenance` (`MAINTENANCE_MAX_MIN`). It goes through what's left of today's `PRACTICE_PER_DAY` (or `!practice
+10` for ten more), `PRACTICE_REPLIES` tries each, in the foreground instead of waiting for a quiet GPU. Her model,
+the helper model and the preference log keep working, since that's what practice needs. It needs
+`data/train.jsonl` and `PREFERENCE_LOG`, and says so if either is missing.
+
+`!shutdown` turns her off for good, without the restart: she stops picking up anything new, lets the replies she's
+writing, memory notes and a downtime job she's already on finish (up to 90 seconds), leaves vc, saves and goes
+offline. It doesn't run memory maintenance: work waiting for her downtime stays in `data/pending.json` for next
+time. llama-server and the voice server keep running.
 
 `!printchat` takes a name, a user id or mention, or a dm (or group dm) channel id. It reads the whole dm and prints
 it like discord shows it (avatars, replies, images, embeds, reactions, emojis, days) into one pdf (`--pdf`, the

@@ -56,7 +56,6 @@ def test_her_history_becomes_speak_and_stay_quiet_points():
         "content": "what",
     }
     got = points(record, ["mitski"])
-    # after "anyone up" someone else spoke, after "mitski is so funny" she did, after "lol" she did again
     assert [(p["speak"], p["role"]) for p in got] == [(False, "bystander"), (True, "named"), (True, "involved")]
     quiet = points(
         {

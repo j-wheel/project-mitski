@@ -49,8 +49,6 @@ class RecallMixin:
             return obj.get("until", obj.get("t", 0))
         return obj.get("u", obj.get("t", 0))
 
-    # three rankings of what she knows about someone, merged: by shared words, by meaning (MEMORY_EMBED_URL) and,
-    # when they say when ("last week", "in march"), by being from then. how much each counts depends on the question
     async def _fused(self, d, query, k):
         items = self._items(d)
         if not items:

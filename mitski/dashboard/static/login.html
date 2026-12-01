@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mitski · log in</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login">
+  <form id="form" autocomplete="off">
+    <h1><b>mitski</b> dashboard</h1>
+    <p id="intro" class="muted">checking…</p>
+    <input id="pin" type="password" inputmode="text" placeholder="PIN" class="hidden">
+    <input id="confirm" type="password" placeholder="the same PIN again" class="hidden">
+    <button id="go" class="hidden">Log in</button>
+    <p id="error" class="error"></p>
+  </form>
+  <script>
+    "use strict";
+    const $ = id => document.getElementById(id);
+    let mode = "login", min = 6;
+
+    async function call(path, body) {
+      const r = await fetch(path, {
+        method: body ? "POST" : "GET",
+        headers: body ? { "Content-Type": "application/json", "X-Mitski": "1" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || `${r.status}`);
+      return data;
+    }
+
+    async function start() {
+      const s = await call("/api/auth/state");
+      if (s.logged_in) { location.reload(); return; }
+      min = s.pin_min;
+      if (s.pin_set) {
+        $("intro").textContent = "Enter your PIN.";
+        for (const id of ["pin", "go"]) $(id).classList.remove("hidden");
+      } else if (s.can_set) {
+        mode = "setup";
+        $("intro").textContent = `Choose a PIN for her dashboard, at least ${min} characters (letters, numbers, anything). Only a salted hash of it is kept.`;
+        for (const id of ["pin", "confirm", "go"]) $(id).classList.remove("hidden");
+        $("go").textContent = "Set PIN";
+      } else {
+        $("intro").textContent = "No PIN is set yet. Open the dashboard on the PC she runs on to choose one.";
+        return;
+      }
+      $("pin").focus();
+    }
+
+    $("form").addEventListener("submit", async e => {
+      e.preventDefault();
+      $("error").textContent = "";
+      const pin = $("pin").value;
+      if (mode === "setup") {
+        if (pin.length < min) { $("error").textContent = `at least ${min} characters`; return; }
+        if (pin !== $("confirm").value) { $("error").textContent = "the two PINs aren't the same"; return; }
+      }
+      $("go").disabled = true;
+      try {
+        await call(mode === "setup" ? "/api/auth/setup" : "/api/auth/login", { pin });
+        location.reload();
+      } catch (err) {
+        $("error").textContent = err.message;
+        $("pin").select();
+      }
+      $("go").disabled = false;
+    });
+
+    start().catch(err => { $("intro").textContent = `can't reach her: ${err.message}`; });
+  </script>
+</body>
+</html>

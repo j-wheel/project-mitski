@@ -31,9 +31,6 @@ def replied_to(message):
     return message.reference.message_id if message.reference else None
 
 
-# tiny follow-ups
-
-
 async def test_a_closing_lol_is_let_go(world, always_lets_go):
     anna = world.people["anna"]
     world.replies.append("cats are the best")
@@ -110,9 +107,6 @@ async def test_joining_in_by_herself_still_works_when_nothing_needs_an_answer(wo
     assert world.sent_text() == ["wait i wanna know too"]
 
 
-# one thing, a few lines
-
-
 async def test_quick_messages_reply_with_the_first_line_only(world, layout):
     layout(shape.QUICK)
     anna = world.people["anna"]
@@ -130,9 +124,6 @@ async def test_one_answer_as_a_block_is_one_message(world, layout):
     msg = await world.send(world.people["anna"], "mitski how are u")
     assert world.sent_text() == ["this is one line of a longer answer here\nand this is the next line of that answer"]
     assert replied_to(world.client.sent[0]) == msg.id
-
-
-# several things
 
 
 def helper_says(world, answers):

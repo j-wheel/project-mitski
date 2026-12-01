@@ -21,7 +21,6 @@ from mitski.testing.fakes import settle
 from mitski.testing.world import QUIET_WORLD, build_world, instant_sleep
 
 HERE = Path(__file__).resolve().parent
-# who she is and how she writes, taken from config/mitski.yaml for live runs (the rest stays the quiet test world)
 HERS = (
     "PERSONA",
     "IDENTITY_NOTE",
@@ -42,7 +41,6 @@ HERS = (
     "NOTES_MODEL",
 )
 LOW_SCORE = 3.5
-# how she types (slang, apostrophes, typos...), on top of HERS for live runs so replies look like what she sends
 TYPING_EXTRA = {"STRIP_PERIODS", "MAX_LINES", "DROP_UNKNOWN_EMOJIS"}
 
 
@@ -198,7 +196,6 @@ async def run_case(case, root, live, judge=None, base=None):
             await world.app.router.route(world.say(author, turn["text"], turn.get("to_her", True)))
             await settle(world.app, timeout=180)
             if turn["text"].startswith(world.app.cfg.COMMAND_PREFIX):
-                # a command and what the bot answers it with aren't her talking, so the judge doesn't see them
                 continue
             chat.append(f"{author.name}: {turn['text']}")
             chat += [f"{world.her.name}: {m.content}" for m in world.client.sent[seen:]]

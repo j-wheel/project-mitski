@@ -73,6 +73,9 @@ class NotesMixin:
     def maybe_update(self, user, channel, force=False):
         if not (self.enabled and self.notes) or getattr(user, "bot", False) or self._is_her(user):
             return
+        maintenance = getattr(self.app, "maintenance", None)
+        if getattr(self.app, "stopping", False) or (maintenance is not None and maintenance.paused and not force):
+            return
         d = self.get(user.id)
         if not d:
             return

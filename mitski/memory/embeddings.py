@@ -96,7 +96,6 @@ class Embedder:
         rows = sorted(data.get("data") or [], key=lambda x: x.get("index", 0))
         return [_norm(row["embedding"], self.dims) for row in rows]
 
-    # the vectors are kept for this call too: a save while it waits on the server can prune the shared cache
     async def docs(self, texts):
         if not self.active:
             return None

@@ -33,9 +33,12 @@ config/life.yaml
 config/*.bak
 training/config/
 
-# her data: memory, mood, body, routine, drift checks, her X account, caches, exports, training data (and old copies)
+# her data: memory, mood, body, routine, drift checks, her X account, caches, exports, training data, the dashboard's
+# backups (data/backups/*.zip) and old copies
 /data/
 /data*/
+# the dashboard's PIN hash and login sessions, named on its own too so it's never committed from anywhere
+dashboard.json
 
 # eval results saved with evals.replay --json (results.json, new.json, old.json, ...)
 /*.json

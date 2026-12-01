@@ -16,10 +16,7 @@ WINDOW = 14
 GAP_SEC = 45
 KEEP_UNSAID = 3
 THOUGHT_TOKENS = 360
-# a share of the times the gate says no go to the turn log too, with what happened after, to check the gate
 GATE_SKIPS_KEPT = 0.1
-# where she stands before she decides, like "Speak or Stay Silent" (arxiv.org/abs/2603.11409): being talked about
-# isn't being talked to, and a bystander usually keeps reading
 ROLES = ("named", "involved", "bystander", "mentioned")
 SCHEMA = {
     "type": "object",
@@ -52,7 +49,6 @@ class InnerThoughts(Component):
             return
         cid = msg.channel.id
         self.heard_since[cid] += 1
-        # a trained gate looks at every message (it's cheap), without one she thinks every THOUGHT_EVERY messages
         gated = self.app.gate.on
         if cid in self.thinking or (not gated and self.heard_since[cid] < self._every()):
             return
@@ -62,7 +58,6 @@ class InnerThoughts(Component):
         if self.llm.breaker.open or not self.app.ambient.may_join(cid):
             return
         if looks_unfinished(msg.content):
-            # half a thought: she waits for the rest before thinking about it
             return
         self.thinking.add(cid)
         if not gated:
@@ -80,7 +75,6 @@ class InnerThoughts(Component):
         cid = channel.id
         ok, chance = await self.app.gate.decide(window)
         if ok is None:
-            # the gate couldn't read the chat (embedding server or llama-server down): the old rhythm instead
             ok = self.heard_since[cid] >= self._every()
         elif not ok and random.random() < GATE_SKIPS_KEPT:
             self.app.turnlog.decided(channel, window, "", 0, 0, False, gate=round(chance, 3))

@@ -81,7 +81,6 @@ FEMALE_SELF = re.compile(
 NOT_FEMALE = re.compile(rf"\b{ME}\s+not\s+(?:even\s+|really\s+)?(?:a\s+)?(?:girl|woman|female)\b", re.I)
 NOT_MALE = re.compile(rf"\b{ME}\s+not\s+(?:even\s+|really\s+)?(?:a\s+)?(?:guy|boy|man|male|dude)\b", re.I)
 PRONOUNS = re.compile(r"\bmy pronouns (?:are|r|is)\s+(he|she|they)\b", re.I)
-# a 20 year old isn't a teen or a minor, and doesn't remember being 25
 YOUNGER = re.compile(
     rf"\b{ME}\s+(?:only\s+|just\s+|still\s+)?(?:a\s+)?(minor|underage|teen|teenager|kid|child)\b", re.I
 )
@@ -95,7 +94,6 @@ BACK_THEN = re.compile(
     r"\b(?:when i was|back when i was|since i was|i was)\s+(\d{1,2})(?:\s*(?:yo|years?\s+old))?\b", re.I
 )
 FUTURE = re.compile(r"^(?:turning|i'?ll be|ill be)\b", re.I)
-# an age that's hers: "i", "im" or "me" just before it, not someone else's ("tiago is 16 years old")
 SELF_BEFORE = re.compile(r"\b(?:i|im|i'm|i am|me|myself)\b[^.!?]*$", re.I)
 SOMEONE_ELSE = re.compile(r"\b(?:he|she|they|his|her|their|is|are|my\s+\w+)\b", re.I)
 ONES = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]

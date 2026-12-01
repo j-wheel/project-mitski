@@ -40,6 +40,11 @@
   with someone she knows is a minor, and disliking someone never lets her use slurs, threats or attacks on who
   they are.
 - What she remembers and where it's kept is in [Her memory](memory.md).
+- The [dashboard](dashboard.md) is off by default. Anyone with its PIN can read everything she remembers, read her
+  dms and write as her, so keep it on your own PC. Captchas and verify bots are only ever answered by the person
+  using it, never automatically. Its backups (`data/backups/`, the newest 5) are full copies of her memory and chat
+  history: `!forgetme` and `MEMORY_RETENTION_DAYS` don't reach a backup made before, so delete old backups if that
+  matters to you.
 - With `PREFERENCE_LOG` on, each time she throws a draft away and the redo passes, `data/preferences.jsonl` keeps
   both drafts with the prompt she saw (persona, recent chat and notes), for the
   [preference pass](training.md). Nothing is kept when someone she knows is a minor or anyone in

@@ -69,8 +69,6 @@ class ChatLog(Component):
         self._drop_machinery()
         self.pending = [r[0] for r in self.db.execute("SELECT id FROM messages WHERE vec IS NULL")]
 
-    # messages about her being an ai or how she's made aren't kept. new ones never get in (keep), this clears out the
-    # ones from before, once: it remembers how far it got
     def _drop_machinery(self):
         self.db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
         row = self.db.execute("SELECT v FROM meta WHERE k = 'ai_talk_cleared_upto'").fetchone()

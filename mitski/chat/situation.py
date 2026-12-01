@@ -209,8 +209,6 @@ class Situation(Component):
         lines.append(wording("chat.notes_footer"))
         return "\n".join(lines)
 
-    # her body stuff that's private (her period) only comes up in dms or with people she's close to, never with
-    # anyone under 18 in the chat
     def _private(self, channel, user, people):
         if user is None or self.minors_among([user, *people]):
             return False
@@ -219,8 +217,6 @@ class Situation(Component):
         feelings = self.app.feelings
         return feelings.people_on and not people and feelings.like_of(user) >= CLOSE
 
-    # once she's said enough in a chat, a short reminder of who she is goes near the end of her notes
-    # and sooner, with what to watch out for, for a while after the drift check found her slipping
     def anchor(self, msgs):
         drift = self.app.drift
         after = drift.anchor_after(int(self.cfg.PERSONA_ANCHOR or 0))

@@ -159,7 +159,6 @@ class Routine(Component):
         if day == self.now().date():
             self.last = ()
 
-    # turned off, she's free right away (the next tick says so and resets her status), turned on, her plan starts again
     def switch(self, on):
         self.on = self.cfg.ROUTINE = bool(on)
         self.forced = None

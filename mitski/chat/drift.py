@@ -10,9 +10,6 @@ from mitski.llm import gpu
 
 log = logs.get("drift")
 
-# every DRIFT_EVERY replies, her helper model reads her last ones next to who she's meant to be and scores them:
-# her voice, her facts, how human she comes across, and how well she holds a chat together. a low score (or one bad
-# side) makes the reminder of who she is (PERSONA_ANCHOR) come in sooner for a while, with what to watch out for
 SIDES = ("voice", "herself", "human", "coherent")
 SCHEMA = {
     "type": "object",

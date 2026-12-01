@@ -8,7 +8,6 @@ from mitski.llm.template import Template, TemplateError, learn
 TURNS = [["user", "anna: hi"], ["assistant", "heyy"], ["user", "anna: whats up"]]
 
 
-# stand-ins for real models' jinja templates, the way llama-server's /apply-template renders them
 def qwen(msgs, think=False):
     out = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in msgs)
     return out + "<|im_start|>assistant\n" + ("<think>\n" if think else "<think>\n\n</think>\n\n")

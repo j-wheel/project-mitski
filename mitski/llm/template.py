@@ -2,10 +2,6 @@ from dataclasses import dataclass
 
 from mitski.llm.prompt_format import Format, Prompt, chat_messages, scrub
 
-# PROMPT_FORMAT: auto. instead of a hand-written format, she learns the one the loaded model was made for: a few
-# made-up chats with marker words go through llama-server's /apply-template (the model's own jinja template), and
-# what's around each marker is how that model wraps a system message, a user message, her reply and so on. the
-# pieces only get used when rendering a different chat with them gives exactly what the template gives
 MARK = {
     "system": "Qz7SYSTEMqz",
     "notes": "Qz7NOTESqz",

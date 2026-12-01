@@ -25,8 +25,6 @@ def scrub(text):
     return SPECIAL.sub("", str(text or ""))
 
 
-# a prompt is the text llama-server reads, and the same thing as chat messages for servers that only take messages
-# (LLM_API: openai). prefill is what her reply has to carry on from (her own message being continued, or a thought)
 class Prompt(str):
     def __new__(cls, text, messages=(), prefill="", think=False):
         prompt = super().__new__(cls, text)
@@ -102,8 +100,6 @@ class Format:
             return Prompt(text, msgs, prefill=last["content"] + "\n")
         return Prompt(text, msgs)
 
-    # the part of a chat prompt in front of her notes: it stays the same from one reply to the next in a chat, while
-    # the notes change every time
     def stable_start(self, system, turns, notes):
         if not notes or self.placement == "start":
             return ""
@@ -231,7 +227,6 @@ def wants_auto(cfg):
     return str(cfg.PROMPT_FORMAT or "").strip().lower() == "auto"
 
 
-# auto is learned from the model once llama-server answers (mitski/llm/template.py), qwen until then
 def from_config(cfg):
     name = "qwen" if wants_auto(cfg) else cfg.PROMPT_FORMAT
     return Format(name, str(cfg.NOTES_PLACEMENT or "end").lower())

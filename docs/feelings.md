@@ -12,7 +12,8 @@ How she feels about each person is four things, kept with her memory of them:
 - `trust` (0 to 100): builds slowly (being consistent, keeping their word, opening up to her) and drops fast (lying,
   broken promises, fake sweet talk)
 - `chemistry` (0 to 100): whether flirting feels natural with them. Always 0 with minors, and pushiness kills it
-- `hurt` (0 to 100): being upset with them right now. It fades (halfway in `GRUDGE_HOURS`), faster if they apologize
+- `hurt` (0 to 100): being upset with them right now. It fades (halfway in `GRUDGE_HOURS`), faster if they apologize.
+  Past `BLOCK_AT_HURT` (90) she blocks them
 
 It changes in two ways. When someone says something to her, she has a gut reaction straight away (an insult
 stings, a compliment lifts her mood), which only touches her mood and how hurt she is. Then her memory notes

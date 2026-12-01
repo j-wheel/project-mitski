@@ -38,7 +38,7 @@ python tools/bench_llm.py --slots 1          # the same with one slot, like the 
 ```
 
 The tests run the real app against fake discord objects (`mitski/testing/`) with the model scripted, so they
-need no token, gpu or network.
+need no token, gpu or network. The dashboard's tests start its web server on a free local port.
 
 `evals/` replays conversations through her and checks what she says:
 
@@ -131,6 +131,8 @@ mitski/
                    opening links safely (safefetch.py) and reading pages as text (pages.py)
   llm/             model client (llama-server or openai-style), helper model, prompt formats and the chat
                    template she learns from the model (template.py), gpu queue
+  dashboard/       the web dashboard (DASHBOARD): its server and PIN login, the data behind its pages, her Discord
+                   account (joining, dms, friends, captchas, verify bots in gate.py), and the page in static/
   chat/            routing, who a message is for, the reply pipeline, context, drafts, review, sending, typing
                    style and typos, state
   brain/           planning before a reply, tools, web search, math, answer checks

@@ -22,7 +22,7 @@ if not torch.cuda.is_available():
         "(use cu126 instead if nvidia-smi shows a CUDA Version below 13.0)"
     )
 
-from unsloth import FastLanguageModel  # noqa: I001 (unsloth has to come before transformers to patch it)
+from unsloth import FastLanguageModel  # noqa: I001
 from transformers import EarlyStoppingCallback, Trainer, TrainingArguments
 
 from mitski.llm.prompt_format import Format
@@ -56,8 +56,6 @@ GGUF_QUANT = "q4_k_m"
 OFFLOAD = "auto"
 LLAMA_CPP = str(PATHS.get("llama_cpp_repo") or "")
 SEED = 3407
-# after the normal training, a short pass on the pairs the bot logs (data/preferences.jsonl, PREFERENCE_LOG):
-# a draft she threw away next to the redo she sent. "auto" runs it once there are PREF_MIN_PAIRS of them
 PREF_STAGE = "auto"
 PREF_FILE = str(PATHS.data_file("preferences.jsonl"))
 PREF_MIN_PAIRS = 150
@@ -193,7 +191,6 @@ def training_args(n_train, has_val):
 class PreferenceTrainer(Trainer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # the loss is already a mean per pair, so the trainer has to do the usual split over grad accumulation
         self.model_accepts_loss_kwargs = False
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):

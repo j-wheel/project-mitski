@@ -23,6 +23,9 @@ NOT_REALLY = re.compile(
 )
 DELAY = (2, 6)
 NOTE = wording("persona.blocking")
+HURT_DELAY = (20, 90)
+SWEEP_GAP = (30, 90)
+LET_BACK_BELOW = 30
 
 
 def means_block(lines):
@@ -33,6 +36,8 @@ class Blocking(Component):
     def __init__(self, app):
         super().__init__(app)
         self.blocked = set()
+        self.blocking = set()
+        self.swept = False
 
     @property
     def on(self):
@@ -67,7 +72,84 @@ class Blocking(Component):
         self.blocked.discard(uid)
         if uid not in self.cfg.saved_list("IGNORE_USERS"):
             self.cfg.ignored.discard(uid)
+        self._ease_hurt(uid)
         log.info("%s isn't blocked anymore", uid)
+
+    @property
+    def hurt_limit(self):
+        return float(self.cfg.BLOCK_AT_HURT or 0) if self.on else 0.0
+
+    def _hurt(self, d):
+        feelings = self.app.feelings
+        if d is None or not feelings.people_on:
+            return 0.0
+        return feelings.view(d)["hurt"]
+
+    def _blockable(self, uid):
+        if self.app.owner.is_owner(uid) or (self.me and uid == self.me.id):
+            return False
+        return uid not in self.blocked and uid not in self.blocking and uid not in self.cfg.memory_optout
+
+    def _why(self, d):
+        r = (d or {}).get("regard") or {}
+        why = r.get("hurt_why") or "too much"
+        return f"hurt {self._hurt(d):.0f}/100: {why}"
+
+    def hurt_by(self, user, d):
+        limit = self.hurt_limit
+        if user is None or limit <= 0 or self._hurt(d) <= limit or not self._blockable(user.id):
+            return
+        self.blocking.add(user.id)
+        self.app.tasks.spawn(self._block_hurt(user, self._why(d), HURT_DELAY), name=f"block-hurt-{user.id}")
+
+    async def _block_hurt(self, user, why, delay):
+        try:
+            await asyncio.sleep(random.uniform(*delay))
+            await self.block(user, why, delay=False)
+        finally:
+            self.blocking.discard(user.id)
+
+    def too_hurt(self):
+        limit = self.hurt_limit
+        if limit <= 0:
+            return []
+        out = []
+        for key, d in list(self.memory.people.items()):
+            uid = int(key)
+            if self._blockable(uid) and self._hurt(d) > limit:
+                out.append((uid, d))
+        return out
+
+    async def sweep(self):
+        if self.swept:
+            return
+        self.swept = True
+        found = self.too_hurt()
+        if found:
+            log.info("%d people hurt her past %g, blocking them one at a time", len(found), self.hurt_limit)
+        for uid, d in found:
+            if not self._blockable(uid) or self._hurt(d) <= self.hurt_limit:
+                continue
+            user = self.app.client.get_user(uid)
+            if user is None:
+                try:
+                    user = await self.app.client.fetch_user(uid)
+                except discord.HTTPException as e:
+                    log.info("couldn't find %s to block them: %s", uid, e)
+                    continue
+            self.blocking.add(uid)
+            await self._block_hurt(user, self._why(d), SWEEP_GAP)
+
+    def _ease_hurt(self, uid):
+        limit = self.hurt_limit
+        d = self.memory.get(uid) if limit > 0 else None
+        if d is None or self._hurt(d) <= limit - LET_BACK_BELOW:
+            return
+        feelings = self.app.feelings
+        feelings.settle(d)
+        r = feelings.regard(d)
+        r["hurt"] = round(max(0.0, limit - LET_BACK_BELOW), 2)
+        self.memory.dirty = True
 
     def said(self, lines, user):
         if not self.on or user is None or not means_block(lines):

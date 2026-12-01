@@ -26,7 +26,6 @@ DRIFT_AFTER_DAYS = 30
 SPARK_FADES_AFTER_DAYS = 14
 
 MEANINGS = wording("feelings.kinds")
-# kind -> (what it means, for the notes model; effect on like/trust/spark/hurt; effect on her mood)
 KINDS = {
     "compliment_her": (
         MEANINGS["compliment_her"],
@@ -158,7 +157,6 @@ TIER_NOTES = wording("feelings.how_you_treat_them")
 DECENT = wording("feelings.never_cruel")
 
 READS_AS = wording("feelings.emotions")
-# her mood: emotion -> (minutes to fade halfway back to baseline, how it reads)
 EMOTIONS = {
     "happy": (180, READS_AS["happy"]),
     "amused": (30, READS_AS["amused"]),
@@ -364,8 +362,6 @@ class Feelings(Component):
             self.file.save(self.mood.to_json())
             self.dirty = False
 
-    # ---- how she feels about people ----
-
     def regard(self, d):
         if "regard" not in d or not isinstance(d["regard"], dict):
             d["regard"] = fresh_regard(d)
@@ -432,6 +428,8 @@ class Feelings(Component):
         moved = {k: v for k, v in moved.items() if abs(v) >= 0.01}
         if not moved:
             return ""
+        if moved.get("hurt", 0) > 0:
+            self._maybe_block(user, d)
         r["events"] = (
             r.get("events", [])
             + [
@@ -492,10 +490,12 @@ class Feelings(Component):
             self._sting(r, 20, say("feelings.why_very_nasty", name=call), now)
             self.feel("irritated", 0.35, say("feelings.why_nasty", name=call))
             self.feel("sad", 0.2, say("feelings.why_nasty", name=call))
+            self._maybe_block(msg.author, d)
         elif INSULT.search(text):
             soft = 0.4 if playful or close else 1.0
             self._sting(r, 10 * soft, say("feelings.why_said", name=call, message=cut(squash(text), 60)), now)
             self.feel("irritated", 0.25 * soft, say("feelings.why_rude", name=call))
+            self._maybe_block(msg.author, d)
         elif COMPLIMENT.search(text):
             self.feel("happy", 0.12, say("feelings.why_sweet", name=call))
             if r is not None and r["spark"] >= 30 and not self._minor(msg.author, d):
@@ -507,6 +507,11 @@ class Feelings(Component):
         if SORRY.search(text) and r is not None and hurt_now(r, now, self.cfg.GRUDGE_HOURS) > 0:
             r["hurt"], r["hurt_t"] = round(hurt_now(r, now, self.cfg.GRUDGE_HOURS) * 0.7, 2), now
             self.feel("irritated", -0.1)
+
+    def _maybe_block(self, user, d):
+        blocking = getattr(self.app, "blocking", None)
+        if blocking is not None and d is not None:
+            blocking.hurt_by(user, d)
 
     def _sting(self, r, amount, why, now):
         if r is None or not self.people_on:
@@ -576,8 +581,6 @@ class Feelings(Component):
         )
         return say("feelings.summary", feeling=tier(v["like"]).replace("neutral", "feel neutral about"), trust=trust)
 
-    # ---- what her feelings change about what she does ----
-
     def leaves_on_read(self, user, reply_type=""):
         if not self.people_on or reply_type in ("comfort", "help"):
             return False
@@ -594,8 +597,6 @@ class Feelings(Component):
 
     def close_enough_to_dm(self, user):
         return not self.people_on or self.like_of(user) >= FRIENDLY_ENOUGH_TO_DM
-
-    # ---- her mood ----
 
     def feel(self, name, amount, why=""):
         if self.mood_on and amount:
@@ -644,7 +645,6 @@ class Feelings(Component):
             self.mood.feel("bored", 0.03, wording("feelings.why_bored"), now)
             self.dirty = True
 
-    # reasons=False leaves out why she feels that way (it can be about other people), for amods
     def report(self, reasons=True):
         now = time.time()
         rows = [

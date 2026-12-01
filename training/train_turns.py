@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from training import train_qwen as base  # noqa: I001 (this one loads unsloth before transformers, and checks the gpu)
+from training import train_qwen as base  # noqa: I001
 
 import numpy as np
 import torch
@@ -16,7 +16,6 @@ from mitski.chat.gate import turn_answers, turn_prompt
 from training.turn_data import OUT_FILE as POINTS_FILE
 from training.turn_metrics import best_threshold, scores
 
-# "Speak or Stay Silent" (arxiv.org/abs/2603.11409): lora r32 / alpha 64 / dropout 0.05, lr 1e-4, 3 epochs, batch 32
 OUT_DIR = os.path.join(base.OUT_DIR, "turns")
 GGUF_NAME = "mitski-turns-lora-f16.gguf"
 EPOCHS = 3

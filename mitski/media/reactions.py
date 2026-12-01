@@ -140,6 +140,8 @@ class Reactions(Component):
 
     async def ambient(self, msg):
         await asyncio.sleep(random.uniform(3, 30))
+        if self.app.maintenance.paused or getattr(self.app, "stopping", False):
+            return
         emoji = await self.react(msg, quick=True)
         if emoji is not None:
             log.info("#%s %s: %s", msg.channel, msg.author, emoji)

@@ -85,7 +85,6 @@ class VisionClient:
             finally:
                 if shared:
                     self.lock.holder_job = ""
-        # on her model's server, looking at images takes gpu time from her replies, so !stats counts it too
         if shared:
             usage = (data or {}).get("usage") or {}
             timings = {"prompt_n": usage.get("prompt_tokens") or 0, "predicted_n": usage.get("completion_tokens") or 0}

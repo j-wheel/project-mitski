@@ -105,7 +105,6 @@ class WebSearch(Component):
         self.urls[key] = [u for _t, _s, u in results if u][:5]
         return text
 
-    # the top results opened and read (safely, see core/safefetch.py), and the passages that fit the question best
     async def read_pages(self, query):
         urls = self.urls.get(query.lower()) or []
         if not (self.cfg.SEARCH_READ_PAGES and urls):

@@ -177,7 +177,6 @@ def main(argv=None):
     report("always quiet", np.zeros(len(test_y)), test_y, 0.5, None)
     report("always speak", np.ones(len(test_y)), test_y, 0.5, None)
 
-    # whichever did better on the validation chats is kept: without the embedding it needs no embedding server
     use_chat = val_score > s_val
     if not use_chat:
         mean, std, w, b, threshold, final, dims = s_mean, s_std, s_w, s_b, s_t, alone, 0

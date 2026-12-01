@@ -10,10 +10,6 @@ from mitski.core.texts import say, wording
 
 log = logs.get("body")
 
-# how her body feels day to day: her cycle (BODY_CYCLE, only when HER_GENDER is a woman's), the odd headache or
-# cold, and getting hungry. it nudges her mood, how her day gets planned, and gets one quiet line in her notes.
-# the cycle numbers follow what's common: 26-31 days, 4-6 days of period, the worst of it on days 1-2, and the last
-# few days before it the usual cravings, bloating and a shorter fuse. mostly mild, now and then rough
 CYCLE_DAYS = (26, 31)
 PERIOD_DAYS = (4, 6)
 CYCLE_JITTER = 2
@@ -36,9 +32,7 @@ FOOD = re.compile(
     r"sushi|ramen|bakery|restaurant|takeaway|takeout|pastel|pastéis|francesinha|bifana)\b",
     re.I,
 )
-# what's private about it: only with people she's close to, in dms, and never with anyone under 18 around
 PRIVATE = {"period", "bloated"}
-# how much each thing pushes her mood baseline, per level (1-3)
 MOOD = {
     "tired": {"tired": 0.1},
     "cramps": {"tired": 0.06, "irritated": 0.04},
@@ -111,7 +105,6 @@ class Body(Component):
     def _save(self):
         self.file.save(self.data)
 
-    # a new body: how long her cycle runs, how heavy it usually is, what she craves, and where in it she is today
     def reset(self, save=True):
         rng = random.Random()
         length = rng.randint(*CYCLE_DAYS)
@@ -137,8 +130,6 @@ class Body(Component):
         rng = random.Random(f"{self.seed}:cycle:{start.isoformat()}")
         return int(self.data["length"]) + rng.randint(-CYCLE_JITTER, CYCLE_JITTER)
 
-    # the cycle a day falls in: (its first day, how long it runs). every cycle's length wobbles a little, the same
-    # way every time it's asked
     def _cycle(self, day):
         start = _date(self.data.get("start"))
         length = self._length_from(start)
@@ -220,8 +211,6 @@ class Body(Component):
             if out.phase == "after" and rng.random() < 0.25:
                 s["energetic"] = 1
 
-    # ---- hunger, from when she last ate in her plan for the day (or the usual meal times) ----
-
     def hours_since_food(self, now=None):
         now = now or self.app.clock.now()
         meals = []
@@ -246,8 +235,6 @@ class Body(Component):
             return 0
         hours = self.hours_since_food(now)
         return 2 if hours >= STARVING_AFTER_H else 1 if hours >= HUNGRY_AFTER_H else 0
-
-    # ---- what it does to her ----
 
     def mood_push(self, name, when=None):
         if not self.on:
@@ -279,7 +266,6 @@ class Body(Component):
             out.insert(0, say("body.period_day", n=day.cycle_day))
         return ", ".join(dict.fromkeys(out))
 
-    # the line in her notes for a reply. private: a dm or someone she's close to, and nobody under 18 around
     def note(self, private=False):
         if not self.on:
             return ""
@@ -292,7 +278,6 @@ class Body(Component):
         feeling = self.feeling(private=False) if self.on else ""
         return say("body.public", feeling=feeling) if feeling else ""
 
-    # for planning her day: a heavy day 1 or a cold means she'd rather keep it easy
     def plan_line(self, day):
         if not self.on:
             return ""

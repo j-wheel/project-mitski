@@ -256,8 +256,6 @@ class Voice(Component):
             f"**joined vc** {channel.guild.name} / {channel.name} ({why}), {len(ids)} people in it"
         )
 
-    # ---- calls in dms and group dms: she picks up when someone calls her, and never calls anyone herself ----
-
     def _rung(self, call):
         me = self.me
         return me is not None and any(getattr(u, "id", None) == me.id for u in (getattr(call, "ringing", None) or []))
@@ -412,7 +410,7 @@ class Voice(Component):
             await asyncio.sleep(self.tick * random.uniform(0.8, 1.2))
 
     async def _maybe_join(self):
-        if not self.can_join():
+        if not self.can_join() or self.app.maintenance.paused:
             return
         now = time.time()
         late = self.app.clock.late

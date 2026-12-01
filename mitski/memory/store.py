@@ -81,7 +81,6 @@ class PeopleStore:
         self._fix_voice_on_load()
         return self.people
 
-    # nothing about her being an ai, how she's made or what she runs on stays in her memory, whoever said it
     def _drop_machinery_on_load(self):
         found, removed = self.machinery, []
         for d in [*self.people.values(), self.own]:
@@ -127,7 +126,6 @@ class PeopleStore:
             d.pop("calls_her")
         return removed
 
-    # she doesn't keep the name people ask to be called anymore, only their real name and the nickname she gave them
     def _drop_nicknames_on_load(self):
         having = [d for d in self.people.values() if "nickname" in d.get("slots", {})]
         if not having:
@@ -577,7 +575,6 @@ class PeopleStore:
         self.dirty = True
         return f
 
-    # was_true: the old version was true until now (they quit, moved...), kept so she knows what changed
     def _update_fact(
         self, store, fid, text, when, changes, prefix="F", name=None, src="said", quote=None, was_true=False
     ):
@@ -599,7 +596,6 @@ class PeopleStore:
             f["when"] = when
         self.dirty = True
 
-    # past=True: it was true but isn't anymore, so it's kept as something that used to be (never when asked to forget)
     def _forget_fact(self, store, fid, changes, prefix="F", why="", past=False):
         f = self._find(store, fid)
         if f is None:

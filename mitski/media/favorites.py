@@ -16,12 +16,10 @@ from mitski.vision.items import GIF_LINK, gif_title
 
 log = logs.get("favorites")
 
-# discord keeps favourite gifs in the "frecency" user settings (settings-proto type 2), like the client does
 FRECENCY = 2
 IMAGE, VIDEO = 1, 2
 REFRESH_SEC = 6 * 3600
 SHOWN = 15
-# reactions that mean she enjoyed it
 LIKED = {"😂", "🤣", "😭", "💀", "❤", "❤️", "♥️", "🩷", "💕", "😍", "🥰", "🔥", "👏", "🫶"}
 
 
@@ -32,7 +30,6 @@ def _int(v):
         return 0
 
 
-# the gif in a message, the way the client saves it: the link people see, the media behind it, its size
 def gif_of(msg):
     for e in getattr(msg, "embeds", None) or []:
         page = getattr(e, "url", None) or ""
@@ -137,7 +134,6 @@ class FavoriteGifs(Component):
             return False
         from discord_protos import FrecencyUserSettings
 
-        # the whole list goes back with the new one added, nothing of hers is ever dropped
         settings = FrecencyUserSettings()
         new = dict(gif, order=max((g["order"] for g in self.gifs.values()), default=0) + 1)
         for url, g in [*self.gifs.items(), (gif["url"], new)]:

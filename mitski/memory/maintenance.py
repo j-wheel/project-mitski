@@ -7,7 +7,6 @@ from mitski.llm import gpu
 
 log = logs.get("maintenance")
 
-# replies come back by themselves after this, even if the work isn't finished (it goes on in the background)
 PAUSE_MAX_MIN = 30
 
 
@@ -22,19 +21,26 @@ class Maintenance(Component):
         self.finished = asyncio.Event()
         self.finished.set()
         self.last = ""
+        self.kind = "maintenance"
+        self.last_practice = ""
+
+    @property
+    def pause_min(self):
+        return float(self.cfg.get("MAINTENANCE_MAX_MIN", PAUSE_MAX_MIN) or 0)
 
     def until(self):
-        return self.started + PAUSE_MAX_MIN * 60
+        limit = self.pause_min
+        return self.started + limit * 60 if limit > 0 else float("inf")
 
-    # how long a reply waited for maintenance to finish (0 when nothing's running)
     async def wait_out(self):
         if not self.paused:
             return 0.0
         start = time.monotonic()
+        left = self.until() - time.monotonic()
         try:
-            await asyncio.wait_for(self.finished.wait(), max(1.0, self.until() - time.monotonic()))
+            await asyncio.wait_for(self.finished.wait(), None if left == float("inf") else max(1.0, left))
         except TimeoutError:
-            self._resume("it took too long, replying again while it finishes")
+            self._resume(f"it took longer than {self.pause_min:g} min, replying again while it finishes")
         return time.monotonic() - start
 
     def plan(self, servers=False):
@@ -53,16 +59,54 @@ class Maintenance(Component):
                 out.append(int(uid))
         return out
 
-    def start(self, report, servers=False):
-        if self.running:
-            return None
-        todo = self.plan(servers)
+    def _begin(self, kind):
+        self.kind = kind
         self.running = self.paused = True
         self.stopping = False
         self.started = time.monotonic()
         self.finished.clear()
+
+    def start(self, report, servers=False):
+        if self.running:
+            return None
+        todo = self.plan(servers)
+        self._begin("maintenance")
         self.app.tasks.spawn(self._run(todo, report), name="maintenance")
         return todo
+
+    def start_practice(self, report, count):
+        if self.running:
+            return False
+        self._begin("practice")
+        self.app.tasks.spawn(self._practise(count, report), name="practice")
+        return True
+
+    async def _practise(self, count, report):
+        token = gpu.FORCED.set(True)
+        done, kept = [], []
+        practice = self.app.practice
+        try:
+            for i in range(count):
+
+                async def one():
+                    row = await practice.practise()
+                    if row is not None:
+                        kept.append(row)
+
+                if not await self._job(f"practising on an old chat ({i + 1}/{count})", one, done):
+                    break
+        except Exception:
+            log.warning("practice failed", exc_info=True)
+        finally:
+            gpu.FORCED.reset(token)
+            took = time.monotonic() - self.started
+            self.last_practice = f"{len(done)} chats, {len(kept)} pairs kept in {took / 60:.1f} min" + (
+                " (stopped early)" if self.stopping else ""
+            )
+            self.running, self.doing = False, ""
+            self._resume("practice done")
+            log.info("practice done: %s", self.last_practice)
+        await report(f"**practice done** · {self.last_practice}")
 
     def stop(self):
         if not self.running:
@@ -80,6 +124,9 @@ class Maintenance(Component):
     async def _job(self, what, make, done):
         if self.stopping:
             return False
+        if self.paused and time.monotonic() >= self.until():
+            self._resume(f"it took longer than {self.pause_min:g} min, replying again while it finishes")
+        gpu.FORCED.set(self.paused)
         self.doing = what
         log.info("%s", what)
         try:
@@ -147,5 +194,5 @@ class Maintenance(Component):
         if self.running:
             mins = (time.monotonic() - self.started) / 60
             state = "chat paused" if self.paused else "chat on"
-            return f"maintenance: {mins:.0f} min in, {state}, {self.doing or 'starting'}"
+            return f"{self.kind}: {mins:.0f} min in, {state}, {self.doing or 'starting'}"
         return f"maintenance: last run {self.last}" if self.last else "maintenance: not run yet"

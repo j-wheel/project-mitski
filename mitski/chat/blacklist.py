@@ -5,8 +5,6 @@ from mitski.core.component import Component
 
 log = logs.get("blacklist")
 
-# the way she writes changes how a word looks (stretched letters, dropped apostrophes, caps) and people dodge
-# filters with numbers for letters, so each letter also matches those
 LOOKALIKE = {
     "a": "a@4",
     "e": "e3",
@@ -48,8 +46,6 @@ def _letter(c):
     return re.escape(c)
 
 
-# "doofus" also finds DOOFUS, dooofus, d00fus and doofuses, but not a word that only contains it. a * at either end
-# lets it be part of a longer word ("doof*" finds doofy too), and the words of a phrase can be split any way
 def pattern(entry):
     entry = tidy(entry)
     start, end = entry.startswith("*"), entry.endswith("*")

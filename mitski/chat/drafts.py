@@ -22,11 +22,9 @@ AT_NAME = re.compile(r"(?<![\w@])@[A-Za-z][\w.]{1,31}")
 FILE_NAME = re.compile(r"\b[\w-]+\.(?:mp4|mov|webm|mkv|png|jpe?g|gif|webp|mp3|wav|ogg)\b", re.I)
 SPEAKER_PREFIX = re.compile(r"^\s*(?:assistant|user|bot)\s*:\s+", re.I)
 ECHO_WORDS = 4
-# a line of at least this many words, most of whose 4-word runs come from what others said, is a copy of them
 ECHO_GRAM = 4
 ECHO_STITCHED_WORDS = 8
 ECHO_COVER = 0.6
-# the same for a line that comes from her own notes or persona
 LEAK_WORDS = 6
 LEAK_COVER = 0.5
 MEDIA_TAG = re.compile(
@@ -109,8 +107,6 @@ class DraftFilter(Component):
                 return False
         return True
 
-    # a line that's their words back: one of their messages, a run of them, or bits of several stitched together
-    # (like "a / b / c", the way her notes quote a burst), in any order and with other people's messages in between
     def echoed(self, lines, msgs):
         theirs = list(dict.fromkeys(self.messages.text(m) for m in list(msgs) if m.author.id != self.me.id))[-40:]
         whole = {_norm(t) for t in theirs} | {_norm(line) for t in theirs for line in t.split("\n")}
@@ -128,8 +124,6 @@ class DraftFilter(Component):
                 out.append(ln)
         return out
 
-    # a line lifted from what she's told (her notes, persona, a fix note) rather than said by her: most of its word
-    # runs are in that text and not in anything anyone said in the chat
     def leaked(self, lines, internal, msgs=()):
         if not internal:
             return []

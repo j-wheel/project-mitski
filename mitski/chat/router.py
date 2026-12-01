@@ -21,9 +21,13 @@ class MessageRouter(Component):
             return
         if await self.app.admin.dispatch(msg):
             return
+        if self.app.stopping:
+            return
         if self.cfg.LOG_CHANNEL and msg.channel.id == self.cfg.LOG_CHANNEL:
             return
         is_dm = isinstance(msg.channel, discord.DMChannel)
+        if is_dm or self.messages.allowed_channel(msg.channel):
+            self.app.activity.note("messages")
         if is_dm:
             self.state.dm_unanswered.discard(msg.author.id)
             self.app.voice.heard_in_dm(msg)

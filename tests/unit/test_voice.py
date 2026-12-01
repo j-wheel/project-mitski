@@ -122,9 +122,7 @@ def test_memories_about_her_become_second_person(note, fixed):
 @pytest.mark.parametrize(
     ("note", "fixed"),
     [
-        # "she" comes before her name, so it's somebody else
         ("jo said she'll dress up as mitski", "jo said she'll dress up as you"),
-        # nobody goes by he or they here, so "her" could be the other person
         ("mitski called her a good boy and she didn't mind", "you called her a good boy and she didn't mind"),
         ("Milk is annoyed when mitski calls her wheeler", "Milk is annoyed when you call her wheeler"),
     ],

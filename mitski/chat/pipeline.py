@@ -217,6 +217,8 @@ class ReplyPipeline(Component):
             return
         paused_for = await maintenance.wait_out()
         waited, was_doing = await self._until_she_sees_it(mode, key)
+        if self.app.stopping:
+            return
         if paused_for >= 1:
             waited, was_doing = waited + paused_for, was_doing or MAINTENANCE_DOING
         lock = self.state.channel_locks.setdefault(channel.id, asyncio.Lock())
@@ -264,12 +266,10 @@ class ReplyPipeline(Component):
             ("deliver", self._deliver),
             ("aftercare", self._aftercare),
         )
-        token = None
+        token = gpu.PRIORITY.set(gpu.REPLY) if self._waited_on(reply) else None
         try:
             for name, stage in stages:
-                # once her reply is written, its checks and rewrites go before other chats' planning, so a reply
-                # that's nearly out isn't left waiting behind one that's just starting
-                if name == "polish":
+                if name == "polish" and token is None:
                     token = gpu.PRIORITY.set(gpu.REPLY)
                 elif name == "aftercare" and token is not None:
                     gpu.PRIORITY.reset(token)
@@ -280,6 +280,10 @@ class ReplyPipeline(Component):
         finally:
             if token is not None:
                 gpu.PRIORITY.reset(token)
+
+    @staticmethod
+    def _waited_on(reply):
+        return reply.mode in ("direct", "dm")
 
     def _finish(self, reply):
         key, channel = reply.key, reply.channel
@@ -382,6 +386,8 @@ class ReplyPipeline(Component):
     async def _get_ready(self, reply):
         trigger = reply.trigger
         reply.ready_for = getattr(trigger, "id", None)
+        if self._waited_on(reply):
+            gpu.PRIORITY.set(gpu.REPLY)
         try:
             early = Reply(reply.channel, reply.mode, reply.key, trigger, job=reply.job)
             if not await self._read(early, quiet=True):
@@ -714,8 +720,6 @@ class ReplyPipeline(Component):
                 self.app.preferences.keep(reply, first, reply.lines, "didn't answer", self.app.review.answered_by)
         return bool(reply.lines) or reply.stop("empty draft")
 
-    # after aim, so these run once on the text that's actually going out, rewrites included: the checks that need
-    # her helper model, then every per-line check one last time on exactly what gets sent
     async def _verify(self, reply):
         seen = self._seen(reply)
         if reply.lines and reply.life:
@@ -753,9 +757,6 @@ class ReplyPipeline(Component):
             await self.app.reactions.react(reply.trigger)
         return reply.stop(why)
 
-    # what she's told that's never meant to come out in her words: her persona and how her notes are put together.
-    # the parts of her notes that are there to be used (what she planned to say, facts, what she looked up) are left
-    # out, so following her own plan isn't counted as copying
     def _internal(self, reply):
         notes = str(reply.notes or "")
         for extra in reply.extras or ():
@@ -763,8 +764,6 @@ class ReplyPipeline(Component):
                 notes = notes.replace(str(extra), "")
         return notes + "\n" + str(reply.persona or "")
 
-    # nothing reaches the chat that any check would stop: a rewrite that skipped one, a copy of their words or of
-    # her notes, a blacklisted word, something not for this channel
     def _final_gate(self, reply, seen):
         lines = reply.lines
         kept = self._sendable(reply, lines, seen)
@@ -927,7 +926,6 @@ class ReplyPipeline(Component):
             return reply.stop("too late")
         return await self._keep_clean(reply)
 
-    # the rewrites after polish (answering properly, refocusing) are checked against her blacklist one last time
     async def _keep_clean(self, reply):
         if not self.app.blacklist.found_in(reply.lines):
             return True
@@ -1105,6 +1103,7 @@ class ReplyPipeline(Component):
         if not reply.sent or reply.delivery is None:
             return reply.stop("not sent")
         reply.outcome = "sent"
+        self.app.activity.note("replies")
         return True
 
     async def _aftercare(self, reply):

@@ -76,7 +76,6 @@ def _main_text(reader):
     return "\n".join(ln for ln in lines if len(ln) >= LINE_MIN or ln.endswith((".", "!", "?", ":")))
 
 
-# a page as text: its title, what it says it is, and the readable part (no menus, scripts or footers)
 def read(fetched):
     site = (urlsplit(fetched.url).hostname or "").removeprefix("www.")
     if fetched.kind == "text/plain":

@@ -18,7 +18,6 @@ SPOTIFY = re.compile(r"https?://open\.spotify\.com/(?:intl-[a-z]{2}(?:-[a-z]{2})
 APPLE = re.compile(r"https?://music\.apple\.com/[a-z]{2}/(?:album|song)/[^\s<>|`\"']+", re.I)
 SPOTIFY_TITLE = re.compile(r"^(.+?) - song(?: and lyrics)? by (.+?) \| Spotify$", re.I)
 APPLE_TITLE = re.compile(r"^(.+?) by (.+?) on Apple Music$", re.I)
-# "artist - song (official video)" on youtube
 YT_SONG = re.compile(r"^(.+?)\s+[-–—]\s+(.+?)$")
 YT_EXTRA = re.compile(
     r"\s*[(\[](?:official|lyric|lyrics|audio|music video|video|visualizer|mv|hd|4k|remaster)[^)\]]*[)\]]", re.I
@@ -68,7 +67,6 @@ class Music(Component):
             log.info("%s failed: %r", url, e)
             return None
 
-    # which song a spotify or apple music link is, from the page's title (read like any other link, safely)
     async def song_of(self, url):
         if url in self.links:
             return self.links[url]

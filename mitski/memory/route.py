@@ -1,7 +1,5 @@
 import re
 
-# how much to trust word matches against matches by meaning for one question. an exact thing (a name, a number,
-# a title in quotes, a rare word) is best found by its words, a vague one ("that thing we talked about") by meaning
 RRF = 60
 EXACT = re.compile(r"\"[^\"]{2,}\"|'[^']{3,}'|\b\d{2,}\b|https?://|<@!?\d+>|\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]+)*\b")
 VAGUE = re.compile(

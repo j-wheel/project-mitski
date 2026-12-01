@@ -8,10 +8,6 @@ from mitski.llm import gpu
 
 log = logs.get("coherence")
 
-# does her draft fit what she's already said in this chat? people change topic, joke, lie, tease and change their
-# mind, and all that's fine. what isn't: going against her own words a few lines up for no reason, a sudden 180, or
-# the things that give a bot away (forgetting what she just said, asking what was just answered). the helper is only
-# asked when the draft says something that could clash: a claim or a stance, sharing words with what she said before
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -31,7 +27,6 @@ CLAIM = re.compile(
     r"was|were|have|had)\b",
     re.I,
 )
-# common words that don't make two lines about the same thing
 STOP_WORDS = (
     "that this with what when where which there their they them then than have been were will would could should "
     "about just like really very much some more most also only even into from your yours youre you're dont don't "

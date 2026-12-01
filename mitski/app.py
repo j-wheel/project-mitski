@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import random
 import signal
 import sqlite3
@@ -41,6 +42,8 @@ from mitski.core.identity import Identity
 from mitski.core.metrics import Metrics
 from mitski.core.safefetch import SafeFetcher
 from mitski.core.tasks import Background
+from mitski.dashboard.activity import Activity
+from mitski.dashboard.server import Dashboard
 from mitski.llm.client import LlamaClient
 from mitski.llm.gpu import GpuLock
 from mitski.llm.helper import HelperModel
@@ -84,6 +87,8 @@ log = logs.get("app")
 
 SAVE_EVERY = 10
 SWEEP_EVERY = 600
+FINISH_MAX_SEC = 90
+FINISH_POLL_SEC = 0.5
 HTTP_TIMEOUT = aiohttp.ClientTimeout(total=120)
 
 
@@ -108,6 +113,7 @@ class App:
         self.started = False
         self.up_since = time.monotonic()
         self.reload_requested = False
+        self.stopping = False
 
         self.clock = Clock(cfg.TIMEZONE)
         self.metrics = Metrics(cfg.METRICS_WINDOW)
@@ -127,6 +133,8 @@ class App:
         self.chatlog = ChatLog(self)
         self.feelings = Feelings(self)
         self.body = Body(self)
+        self.activity = Activity()
+        self.dashboard = Dashboard(self)
         self.coherence = Coherence(self)
         self.drift = DriftCheck(self)
         self.custom_status = CustomStatus(self)
@@ -275,6 +283,10 @@ class App:
         async def on_raw_reaction_remove(payload):
             self.reacted.removed(payload)
 
+        @client.event
+        async def on_modal(modal):
+            self.dashboard.gate.modal(modal)
+
     async def ready(self):
         if self.user.id in self.cfg.ignored:
             self.cfg.ignored.discard(self.user.id)
@@ -285,6 +297,7 @@ class App:
             self.started = True
             await self._start()
         self.blocking.sync()
+        self.tasks.spawn(self.blocking.sweep(), name="block-sweep")
         self.dms.accept_pending()
         self.tasks.spawn(self.favorites.refresh(force=True), name="favorite-gifs")
         if not self.cfg.PROFILES:
@@ -305,6 +318,7 @@ class App:
     async def _start(self):
         self.http = aiohttp.ClientSession(timeout=HTTP_TIMEOUT)
         self._load()
+        await self.dashboard.start()
         await self.llm.probe()
         await self.vision.check()
         self.voice.check()
@@ -367,6 +381,7 @@ class App:
         self.vision.save_if_dirty()
         if self.emojis.dirty:
             self.emojis.save()
+        self.saved_at = time.time()
 
     async def _save_loop(self):
         while True:
@@ -385,6 +400,7 @@ class App:
                 log.debug("swept %d stale entries", removed)
 
     async def shutdown(self):
+        await self.dashboard.stop()
         await self.tasks.cancel_all()
         try:
             await self.save()
@@ -396,13 +412,48 @@ class App:
         if self.http is not None:
             await self.http.close()
 
+    async def shut_down(self, channel=None):
+        if self.stopping:
+            return
+        self.stopping = True
+        log.info("shutting down: finishing what she's in the middle of first")
+        started = time.monotonic()
+        while self._busy_with() and time.monotonic() - started < FINISH_MAX_SEC:
+            await asyncio.sleep(FINISH_POLL_SEC)
+        left = self._busy_with()
+        if left:
+            log.info("stopped waiting after %ds, still: %s", FINISH_MAX_SEC, ", ".join(left))
+        if self.voice.vc is not None:
+            try:
+                await self.voice.leave("shutting down")
+            except Exception:
+                log.debug("leaving vc on shutdown didn't work", exc_info=True)
+        try:
+            await self.save()
+        except (OSError, sqlite3.Error):
+            log.warning("saving before shutting down failed", exc_info=True)
+        if channel is not None:
+            with contextlib.suppress(discord.HTTPException):
+                await channel.send(f"off (up {round((time.monotonic() - self.up_since) / 60)}m)")
+        log.info("saved, going offline")
+        await self.client.close()
+
+    def _busy_with(self):
+        out = []
+        replying = sum(1 for lock in self.state.channel_locks.values() if lock.locked())
+        if replying:
+            out.append(f"{replying} repl{'y' if replying == 1 else 'ies'}")
+        if self.memory.running:
+            out.append(f"memory notes on {len(self.memory.running)}")
+        if self.downtime.working:
+            out.append(self.downtime.working)
+        return out
+
     def reload_soon(self, delay=1.5):
         self.reload_requested = True
         loop = asyncio.get_running_loop()
         loop.call_later(delay, lambda: loop.create_task(self.client.close()))
 
-    # a last save when the window is closed or the system shuts down. called from another thread, it gets a few
-    # seconds before the process is gone, so it only saves (everything else was already safe on disk)
     def save_from_thread(self, timeout=4.0):
         loop = self.loop
         if loop is None or loop.is_closed() or not self.started:

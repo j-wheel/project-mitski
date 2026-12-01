@@ -45,6 +45,9 @@ throwaway account and don't be surprised if it gets banned.
 - Shrugs off prompt injection, bait and "do my homework" asks, never says blacklisted words, and never remembers
   anything about being an AI
 - Starts every server in safe mode, takes extra care around minors, and lets anyone opt out of her memory
+- Has an optional web dashboard on your PC: live activity, stats, her settings, a console for her commands, her
+  memory and relationships, and her Discord account: joining servers and getting past their verify bots, her DMs,
+  friends and blocking, health and backups
 - Is safe to close at any time, reloads without restarting llama-server, and shows latency and GPU use in `!stats`
 
 ## Docs
@@ -56,6 +59,7 @@ throwaway account and don't be surprised if it gets banned.
 - [Her feelings](docs/feelings.md)
 - [Talking in vc](docs/voice.md)
 - [Commands](docs/commands.md)
+- [Dashboard](docs/dashboard.md)
 - [Safety and privacy](docs/safety.md)
 - [Her memory](docs/memory.md)
 - [How a reply happens](docs/how-a-reply-happens.md)

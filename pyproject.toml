@@ -29,9 +29,15 @@ mitski = "mitski.__main__:main"
 [tool.setuptools.packages.find]
 include = ["mitski*"]
 
+[tool.setuptools.package-data]
+"mitski.dashboard" = ["static/*"]
+"mitski.memory" = ["*.yaml"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+# tests/unit and tests/integration have files with the same names, and tests/ isn't a package
+addopts = "--import-mode=importlib"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

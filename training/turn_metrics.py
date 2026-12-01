@@ -1,8 +1,6 @@
 import numpy as np
 
 
-# the numbers that matter for a bot deciding when to speak, from "Speak or Stay Silent" and DiscussLLM:
-# balanced accuracy, how often it's right when it speaks, and how often it interrupts when it shouldn't
 def scores(p, y, threshold):
     said = p >= threshold
     speak, quiet = y == 1, y == 0

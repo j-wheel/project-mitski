@@ -27,9 +27,6 @@ async def her_message(world, text="i just failed my exam lmao"):
     return next(m for m in reversed(world.client.sent) if m.content == text)
 
 
-# reactions
-
-
 async def test_she_knows_who_reacted_to_what(world):
     mine = await her_message(world)
     await world.app.client.handlers["on_raw_reaction_add"](reaction(world, mine, world.people["bob"], "😭"))
@@ -67,9 +64,6 @@ async def test_ignored_people_and_her_own_reactions_dont_count(world):
 async def test_reactions_to_other_peoples_messages_arent_hers(world):
     theirs = FakeMessage(world.channel, world.people["anna"], "lol")
     assert not world.app.reacted.added(reaction(world, theirs, world.people["bob"], "😭"))
-
-
-# blocking
 
 
 def test_what_counts_as_meaning_it():

@@ -47,7 +47,6 @@ async def test_joining_in_is_kept_with_what_happened_after(world):
     [row] = logged(world)
     assert row["decision"] == "join" and row["motivation"] == 5 and row["thought"] == "laufey is SO good"
     assert row["chat"][-1] == ["anna", "who??"]
-    # she joined in, then answered bob's reply to her: both count
     assert world.sent_text() == ["LAUFEY IS SO GOOD", "ok"]
     assert row["after"]["she_said"] == 2 and row["after"]["replies_to_her"] == 1 and row["after"]["reactions"] == 1
     assert row["after"]["others"] == 2

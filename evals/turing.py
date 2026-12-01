@@ -82,7 +82,6 @@ async def write(app, prompt, channel_id, raw):
     text = await app.llm.generate(prompt)
     if raw:
         return [ln for ln in text.strip().split("\n") if ln.strip()]
-    # like the bot: cleaned up, and a broken line never goes out. nothing left = written again
     return her_lines(app, text, channel_id)
 
 

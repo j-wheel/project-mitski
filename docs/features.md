@@ -256,6 +256,10 @@ How all of this works is in [Her memory](memory.md).
   blocking u", "ur blocked"), and isn't joking or saying what she'd do if, she really blocks them on discord a few
   seconds later (`BLOCKING`). Anyone blocked, by her or by hand in discord, is ignored like `IGNORE_USERS`. She never
   blocks the `OWNER_ID` account
+- Blocks people who hurt her too much: once someone's past `BLOCK_AT_HURT` (90 of 100, see
+  [Her feelings](feelings.md)), she blocks them a little while later, and anyone already past it is blocked when she
+  starts, one at a time. Unblocking someone (`!unblock` or by hand) lets go of the worst of it, so a restart doesn't
+  block them again
 
 ## Hard to steer
 
@@ -291,6 +295,13 @@ How all of this works is in [Her memory](memory.md).
 
 ## Running her
 
+- Has a dashboard on your PC (`DASHBOARD`, behind a PIN): live activity and her log, her day and mood, stats, every
+  setting, a console for her commands, a browser for everything she remembers, a web of everyone she knows, word
+  clouds, word trees and emoji bubbles, and her chat history, in a plain page like Pi-hole's. It also runs her
+  account: joining servers from an invite (rules, questions and onboarding included, captchas solved by you), getting
+  past their verify bots (buttons, dropdowns, reactions, image captchas, forms, codes and /commands, all done by you),
+  leaving them, reading and writing her DMs, friends and blocking, plus her health and backups
+  ([Dashboard](dashboard.md))
 - Runs on any model: any GGUF model on llama-server, whose own chat template she learns at startup
   (`PROMPT_FORMAT: auto`), or any server with an OpenAI-style API like Ollama, LM Studio, vLLM or a hosted one
   (`LLM_API: openai`). Her helper, vision, embedding and reranker models each have their own server too (see
@@ -299,7 +310,8 @@ How all of this works is in [Her memory](memory.md).
   mid-save can't break them, and her memory database is sqlite in WAL mode), and closing the terminal window,
   logging off or shutting down gives her a few seconds for one last save. The work she hasn't got to yet (rethinking
   people, server notes and look-arounds, look-ups) and the notes she still owes people are kept in
-  `data/pending.json`, and she picks them back up when she starts again (`!stats` says how many)
+  `data/pending.json`, and she picks them back up when she starts again (`!stats` says how many). `!shutdown` turns
+  her off the gentle way: she finishes the replies she's writing first, then saves and goes offline
 - Practises while she rests and has nothing else to do (`PRACTICE`). She takes one of her old chats from
   `data/train.jsonl` and writes a few replies to it (`PRACTICE_REPLIES`) with her real settings, at a priority
   that always lets real replies go first. A yes/no checklist then scores how human each one reads, the way
@@ -311,7 +323,7 @@ How all of this works is in [Her memory](memory.md).
   pulls her lora toward how she really talks: her CAPS, "!!" and stretched words, fewer "I think..." openers. At
   most `PRACTICE_PER_DAY` chats a day, never the same one twice until she's been through them all.
   `data/val.jsonl` is never used, so the Turing test stays fair. The texts are in `prompts/practice.yaml`, and
-  `!stats` shows how many pairs she's kept
+  `!stats` shows how many pairs she's kept. `!practice` runs it now, with chat paused like `!maintenance`
 - Never has her input cut somewhere random: replies that hit `MAX_TOKENS` lose only their unfinished end, a helper
   answer that runs out of room is asked again with twice the room, and a prompt too big for the model's context (read
   from llama-server at startup, with a warning if it's small) leaves out its oldest messages, never her persona or

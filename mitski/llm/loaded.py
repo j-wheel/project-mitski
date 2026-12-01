@@ -6,7 +6,6 @@ import aiohttp
 from mitski.llm.client import is_turns_lora, lora_label
 
 TIMEOUT = aiohttp.ClientTimeout(total=5)
-# error texts (a broken embedder, a vision server that can't see) can carry a server's address, none are shown
 ADDRESS = re.compile(
     r"\b[a-z][a-z0-9+.-]*://[^\s)'\"]+|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b|\blocalhost(?::\d+)?\b", re.I
 )
@@ -37,7 +36,6 @@ async def _up(http, url):
         return False
 
 
-# what a server says it has loaded: llama-server answers /props, ollama and cloud apis only /v1/models
 async def server(http, url, key=""):
     props = await _get(http, f"{url}/props", key)
     models = await _get(http, f"{url}/v1/models", key)

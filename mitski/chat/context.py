@@ -138,7 +138,6 @@ class ContextBuilder(Component):
         if parent.author.id in self.cfg.ignored:
             return " " + wording("chat.replying_to_someone")
         at = next((k for k, x in enumerate(msgs) if x.id == parent.id), None)
-        # a few lines back, it says which message, not just whose
         quote = cut(self.messages.text(parent), QUOTE_CHARS) if at is not None and i - at > 2 else ""
         if parent.author.id == self.me.id:
             return " " + (say("chat.replying_to_you_quote", quote=quote) if quote else wording("chat.replying_to_you"))

@@ -7,9 +7,7 @@ import time
 
 REPLY, HELPER, BACKGROUND = 0, 1, 2
 PRIORITY = contextvars.ContextVar("gpu_priority", default=HELPER)
-# what a model call is for (notes, thoughts, planner...), so !stats can say what the gpu is busy with
 JOB = contextvars.ContextVar("gpu_job", default="")
-# set while maintenance runs on purpose (!maintenance): its background work doesn't wait for a quiet gpu
 FORCED = contextvars.ContextVar("gpu_forced", default=False)
 
 
@@ -58,7 +56,7 @@ class GpuLock:
         if not self._busy and not self.waiting(BACKGROUND + 1):
             self._busy = True
         else:
-            if p < BACKGROUND and self._holder == BACKGROUND:
+            if p == REPLY and self._holder == BACKGROUND:
                 self._make_way()
             await self._queue_up(p)
         if p < BACKGROUND:
@@ -85,8 +83,6 @@ class GpuLock:
                 self.release(p)
             raise
 
-    # background work that can be dropped half way (and done again later) waits on this: it's set as soon as
-    # anything for a reply needs the gpu
     def interruptible(self):
         self._wanted = asyncio.get_running_loop().create_future()
         return self._wanted
