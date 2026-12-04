@@ -97,7 +97,8 @@ script reports the same numbers as `turn_gate`, before and after training. It wr
 `mitski-turns-lora-f16.gguf` plus a `.json` file holding its threshold. Put both where `llm_turns_lora` in
 `paths.yaml` points.
 
-llama-server then loads it next to her style LoRA, and each request sets every LoRA's scale. Her replies run
+llama-server then loads it next to her style LoRA (both in one `--lora`, comma separated, see
+[Setup](setup.md)), and each request sets every LoRA's scale. Her replies run
 with only her style LoRA, helper jobs with neither, and the turn decisions with only the turn LoRA. That way it
 never changes how she writes. The cheap gate still runs first and rules out the obvious "quiet" moments for
 free, and the turn LoRA decides the rest from the probability of "speak" in one generated token.

@@ -95,6 +95,12 @@ ready when she writes. Her notes for the reply get:
 - Messages from her chat history that fit, with the few messages around them and when and where they were said.
   The last 20 minutes are left out, since she can already see those
 
+Old chats only come from where she is: in a server, that server's channels; in a dm, that dm. So she doesn't bring
+up people nobody here knows, and nothing from her dms comes up in a server. Looking someone up by name in a chat only
+finds people in that server, or for a dm, in a server she and that person are both in. So a "bob" mentioned here
+isn't mixed up with a different bob she knows from somewhere else. Both only use what's already in memory, so they
+cost nothing while she replies.
+
 Her memory is searched the way the question needs, merged into one ranking with reciprocal rank fusion:
 
 - By the words, for something exact like a name, a title or a number

@@ -215,8 +215,24 @@ class Toolbox(Component):
             lines.append(f"{who} ({when}): {cut(self.messages.text(m), 160)}")
         return (wording("thinking.history_found") + "\n") + "\n".join(lines)
 
-    def recall(self, who, skip_id=None):
-        uid, d = self.memory.find_person(re.sub(r"^@", "", who))
+    def _people_here(self, channel, user_id):
+        if channel is None:
+            return None
+        guild = getattr(channel, "guild", None)
+        if guild is not None:
+            ids = {m.id for m in getattr(guild, "members", []) or []}
+            return ids | {m.author.id for m in self.state.last_history.get(channel.id, [])}
+        if user_id is None:
+            return None
+        ids = {int(user_id)}
+        for shared in getattr(self.app.client, "guilds", []) or []:
+            if shared.get_member(int(user_id)) is not None:
+                ids |= {m.id for m in getattr(shared, "members", []) or []}
+        return ids
+
+    def recall(self, who, skip_id=None, channel=None):
+        here = self._people_here(channel, skip_id)
+        uid, d = self.memory.find_person(re.sub(r"^@", "", who), among=here)
         if d is None or (skip_id is not None and str(uid) == str(skip_id)):
             return ""
         call = self.memory.call_name(d) or d.get("name")

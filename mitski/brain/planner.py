@@ -441,9 +441,9 @@ class Brain(Component):
                 text = await self.app.vision.detail(candidates, arg or self.messages.text(target))
                 return say("thinking.looked_closely", text=text) if text else ""
             if tool == "recall":
-                return self.app.tools.recall(arg, skip_id=target.author.id)
+                return self.app.tools.recall(arg, skip_id=target.author.id, channel=channel or target.channel)
             if tool == "remember":
-                return await self.memory.remember(target.author, arg)
+                return await self.memory.remember(target.author, arg, channel=channel or target.channel)
         except Exception:
             log.warning("%s(%r) failed", tool, arg, exc_info=True)
         return ""

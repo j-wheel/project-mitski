@@ -83,7 +83,9 @@ llama-server -m models/RVN-Q4_K_M-multilingual.gguf --mmproj models/mmproj-F16.g
 
    If you trained a lora (see [Training her lora](training.md)), also pass
    `--lora out_mitski2/mitski-lora-f16.gguf --lora-init-without-apply`. The startup log names the lora llama-server
-   loaded and when that file was made, so you can check it's the one you just trained.
+   loaded and when that file was made, so you can check it's the one you just trained. With the turn lora too, give
+   both in one `--lora`, separated by a comma (`--lora style.gguf,turns.gguf`): newer llama-server builds only keep
+   the last of several `--lora` flags.
 
 5. Optional: a small embedding model so memory search works by meaning (set `MEMORY_EMBED_URL` to port 5112):
 

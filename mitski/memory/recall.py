@@ -155,7 +155,7 @@ class RecallMixin:
             return say("memory.in_common", name=call, thing=obj["text"])
         return str(obj)
 
-    async def remember(self, user, query):
+    async def remember(self, user, query, channel=None):
         d = self.get(getattr(user, "id", None))
         call = (self.call_name(d) if d else None) or self.name_of(user)
         hits = await self.search(d, query, 5) if d else []
@@ -163,7 +163,7 @@ class RecallMixin:
         chats = []
         if chatlog is not None and not self.opted_out(user):
             try:
-                chats = await chatlog.search(user, query)
+                chats = await chatlog.search(user, query, channel=channel)
             except Exception:
                 log.warning("searching her chat history failed", exc_info=True)
         if not hits and not chats:

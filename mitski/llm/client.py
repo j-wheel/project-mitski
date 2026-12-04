@@ -6,6 +6,7 @@ import re
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import aiohttp
 
@@ -744,6 +745,7 @@ class LlamaClient(Component):
         style = [a for a in adapters if not is_turns_lora(a.get("path"))]
         self.info.lora = [int(a["id"]) for a in style] if self.cfg.LORA_SCALE > 0 else []
         self.info.turns = [int(a["id"]) for a in adapters if is_turns_lora(a.get("path"))]
+        self._check_style_lora(style)
         if self.info.turns:
             await self._turn_tokens()
         self.app.vision.extra = self.vision_extra()
@@ -757,6 +759,16 @@ class LlamaClient(Component):
             f"lora {names}: her replies at {self.cfg.LORA_SCALE}, helper jobs on the plain model"
             if self.info.lora
             else "no separate lora (merged model): helper jobs use her model too",
+        )
+
+    def _check_style_lora(self, style):
+        wanted = self.cfg.paths.get("llm_lora")
+        if style or not wanted or self.cfg.LORA_SCALE <= 0 or not Path(str(wanted)).is_file():
+            return
+        log.warning(
+            "her style lora %s is set in paths.yaml but llama-server didn't load it, so she writes without it. "
+            "give every lora in one --lora, comma separated (newer llama-server keeps only the last of several --lora)",
+            Path(str(wanted)).name,
         )
 
     async def _turn_tokens(self):

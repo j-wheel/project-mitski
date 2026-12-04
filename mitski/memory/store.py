@@ -44,6 +44,7 @@ NICKNAME_BACKUP = "memory.before-nickname-removal.db"
 MACHINERY_BACKUP = "memory.before-ai-talk-removal.db"
 TEXT_LISTS = ("facts", "threads", "jokes", "shared", "avoid", "past")
 WAS_KEPT = 3
+PREFIX_MIN = 4
 PAST_KEPT = 15
 TEXT_FIELDS = ("portrait", "bond", "talk_style", "history")
 NOTES_ABOUT_US = ("bond", "portrait", "talk_style", "history")
@@ -663,12 +664,14 @@ class PeopleStore:
             worst = min(store["facts"], key=lambda f: self.fact_score(f, now))
             self._forget_fact(store, worst["id"], changes, prefix, "least important")
 
-    def find_person(self, who):
+    def find_person(self, who, among=None):
         who = who.strip().lower()
         m = re.fullmatch(r"<@!?(\d+)>|(\d{15,20})", who)
         if m:
             uid = m.group(1) or m.group(2)
             return (uid, self.people[uid]) if uid in self.people else (None, None)
+        allowed = None if among is None else {str(i) for i in among}
+        people = [(uid, d) for uid, d in self.people.items() if allowed is None or uid in allowed]
 
         def names(d):
             out = {str(d.get("name", "")).lower(), str(d.get("username", "")).lower()}
@@ -676,10 +679,12 @@ class PeopleStore:
                 out.add(str(d["slots"].get(key, {}).get("v", "")).lower())
             return out - {""}
 
-        for uid, d in self.people.items():
+        for uid, d in people:
             if who in names(d):
                 return uid, d
-        for uid, d in self.people.items():
+        if allowed is not None and len(who) < PREFIX_MIN:
+            return None, None
+        for uid, d in people:
             if any(n.startswith(who) for n in names(d)):
                 return uid, d
         return None, None

@@ -172,11 +172,14 @@ class ChatLog(Component):
             self.db.execute("DELETE FROM messages WHERE id IN (SELECT id FROM messages ORDER BY t LIMIT ?)", (extra,))
         self.db.commit()
 
-    def _candidates(self, user_id, now):
+    def _candidates(self, user_id, now, channel=None):
         theirs = self.db.execute(
-            "SELECT id, channel, author, name, text, t, mine, vec FROM messages WHERE author = ? AND t < ?",
+            "SELECT id, channel, author, name, text, t, mine, vec, guild FROM messages WHERE author = ? AND t < ?",
             (user_id, now - SKIP_RECENT_SEC),
         ).fetchall()
+        if channel is not None:
+            guild = getattr(channel, "guild", None)
+            theirs = [r for r in theirs if (r[8] == guild.id if guild is not None else r[1] == channel.id)]
         if not theirs:
             return []
         times = {}
@@ -187,7 +190,8 @@ class ChatLog(Component):
         channels = list(times)
         marks = ",".join("?" * len(channels))
         hers = self.db.execute(
-            f"SELECT id, channel, author, name, text, t, mine, vec FROM messages WHERE mine = 1 AND channel IN ({marks})",
+            f"SELECT id, channel, author, name, text, t, mine, vec, guild FROM messages "
+            f"WHERE mine = 1 AND channel IN ({marks})",
             channels,
         ).fetchall()
 
@@ -198,12 +202,12 @@ class ChatLog(Component):
 
         return theirs + [r for r in hers if r[5] < now - SKIP_RECENT_SEC and near(r)]
 
-    async def search(self, user, query, k=4, now=None):
+    async def search(self, user, query, k=4, now=None, channel=None):
         if not self.on or self.db is None or user is None or not (query or "").strip():
             return []
         now = now or time.time()
         await self.embed_pending()
-        rows = self._candidates(user.id, now)
+        rows = self._candidates(user.id, now, channel)
         if not rows:
             return []
         q = words(query)
