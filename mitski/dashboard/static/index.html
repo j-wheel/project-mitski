@@ -172,7 +172,7 @@
       <div class="card">
         <div class="card-body table-wrap">
           <table class="grid" id="servers">
-            <thead><tr><th data-sort="name">Server</th><th data-sort="members">Members</th><th data-sort="mode">Mode</th><th data-sort="channel_count">Her channels</th><th data-sort="joins_vc">Joins vc by herself</th><th data-sort="sleeps">Sleeps there</th><th></th></tr></thead>
+            <thead><tr><th data-sort="name">Server</th><th data-sort="members">Members</th><th data-sort="mode">Mode</th><th data-sort="channel_count">Her channels</th><th data-sort="joins_vc">Joins vc by herself</th><th data-sort="sleeps">Sleeps there</th><th data-sort="instant">No delays</th><th></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -264,18 +264,52 @@
       <h1>Relationships</h1>
       <div class="card">
         <div class="card-head toolbar">
-          <label><input type="checkbox" id="g-her" checked> her and them</label>
-          <label><input type="checkbox" id="g-mentions" checked> mentioned in her memory</label>
-          <label><input type="checkbox" id="g-talks" checked> talk to each other</label>
-          <label>at least <input type="number" id="g-min" value="3" min="0" style="width:60px"> talks</label>
+          <div class="tabs" id="map-tabs">
+            <button type="button" class="tab on" data-map="her">her &amp; them</button>
+            <button type="button" class="tab" data-map="social">who knows who</button>
+            <button type="button" class="tab" data-map="countries">countries</button>
+            <button type="button" class="tab" data-map="interests">interests</button>
+          </div>
           <input id="g-find" placeholder="find someone" style="max-width:200px">
           <button class="ghost" id="g-reset">reset view</button>
           <span class="muted" id="g-count"></span>
         </div>
+        <div class="card-head toolbar map-controls" data-for="her">
+          <label><input type="checkbox" id="g-her" checked> her and them</label>
+          <label><input type="checkbox" id="g-mentions" checked> mentioned in her memory</label>
+          <label><input type="checkbox" id="g-talks" checked> talk to each other</label>
+          <label>at least <input type="number" id="g-min" value="3" min="0" style="width:60px"> talks</label>
+        </div>
+        <div class="card-head toolbar map-controls hidden" data-for="social">
+          <label><input type="checkbox" id="s-groups" checked> friend groups</label>
+          <label><input type="checkbox" id="s-talks" checked> people who talk to each other</label>
+          <label>at least <input type="number" id="s-min" value="2" min="0" style="width:60px"> times</label>
+          <label><input type="checkbox" id="s-her"> her discord friends</label>
+          <form class="pin-form" id="s-path-form" autocomplete="off">
+            how do <input id="s-from" list="s-names" placeholder="someone" style="width:130px">
+            and <input id="s-to" list="s-names" placeholder="someone else" style="width:130px"> know each other?
+            <button>show</button>
+          </form>
+          <datalist id="s-names"></datalist>
+        </div>
+        <div class="card-head toolbar map-controls hidden" data-for="countries">
+          <label><input type="checkbox" id="c-from" checked> where they're originally from</label>
+          <label><input type="checkbox" id="c-unknown"> people with no known country</label>
+          <label><input type="checkbox" id="c-grid" checked> globe grid</label>
+        </div>
+        <div class="card-head toolbar map-controls hidden" data-for="interests">
+          <label><input type="checkbox" id="i-games" checked> games</label>
+          <label><input type="checkbox" id="i-music" checked> music</label>
+          <label><input type="checkbox" id="i-media" checked> shows &amp; media</label>
+          <label><input type="checkbox" id="i-likes" checked> other likes</label>
+          <label>shared by at least <input type="number" id="i-min" value="2" min="1" style="width:60px"> people</label>
+          <label><input type="checkbox" id="i-similar" checked> who's alike</label>
+        </div>
         <div class="card-body graph-wrap">
           <canvas id="graph"></canvas>
           <div class="graph-tip hidden" id="g-tip"></div>
-          <div class="legend">closer and greener = she likes them more · red = can't stand them · bigger = talked more · drag people around, scroll to zoom, click to open their memory</div>
+          <div class="map-info hidden" id="map-info"></div>
+          <div class="legend" id="g-legend"></div>
         </div>
       </div>
     </section>
@@ -444,6 +478,7 @@
   <script src="/static/app.js"></script>
   <script src="/static/ops.js"></script>
   <script src="/static/gate.js"></script>
+  <script src="/static/maps.js"></script>
   <script src="/static/pages.js"></script>
 </body>
 </html>

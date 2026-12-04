@@ -18,7 +18,10 @@ class Ambient(Component):
         now = time.monotonic()
         recent = sum(1 for t in self.state.activity[channel_id] if now - t <= 300)
         per_min = recent / 5
-        return min(4.0, max(0.6, 0.6 + per_min / self.cfg.BUSY_RATE))
+        factor = min(4.0, max(0.6, 0.6 + per_min / self.cfg.BUSY_RATE))
+        if self.messages.instant(self.app.get_channel(channel_id)):
+            return min(factor, 1.0)
+        return factor
 
     def new_threshold(self, channel_id):
         self.state.msg_count[channel_id] = 0

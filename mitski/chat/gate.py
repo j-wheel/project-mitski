@@ -162,9 +162,20 @@ class TurnGate(Component):
 
     @gpu.as_job("turn gate")
     async def decide(self, window):
+        from mitski.llm.client import ModelUnavailable
+
         quick = await self.chance(window)
         if self.lora_on and (quick is None or quick >= LORA_FLOOR):
-            p = await self.llm.turn_chance(turn_prompt(self.llm.fmt, self.lines_of(window)))
+            try:
+                p = await self.llm.turn_chance(turn_prompt(self.llm.fmt, self.lines_of(window)))
+            except ModelUnavailable as e:
+                log.warning(
+                    "the turn lora got no answer from llama-server (%s), deciding without it this time. a 1-token "
+                    "answer should take a second or two: if this keeps happening the server is stuck or out of "
+                    "VRAM (watch Task Manager's shared GPU memory)",
+                    e,
+                )
+                p = None
             if p is not None:
                 self.asked_lora += 1
                 return self._count(p >= self._override(self.lora_threshold)), p

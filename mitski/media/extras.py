@@ -187,15 +187,17 @@ class Extras(Component):
                     return None, None
                 name = re.sub(r"[^\w-]+", "-", gif["title"])[:60].strip("-") or "gif"
                 ext = ".mp4" if gif["file"].split("?")[0].lower().endswith(".mp4") else ".gif"
-                await asyncio.sleep(random.uniform(0.8, 2.5))
+                await self._beat(channel)
                 if self.messages.muted(channel):
                     return None, None
-                async with self.app.voice.typing_in(channel):
-                    msg = await channel.send(
-                        file=discord.File(io.BytesIO(data), filename=f"{name}{ext}"), allowed_mentions=NO_PINGS
-                    )
+                upload = discord.File(io.BytesIO(data), filename=f"{name}{ext}")
+                if self.messages.instant(channel):
+                    msg = await channel.send(file=upload, allowed_mentions=NO_PINGS)
+                else:
+                    async with self.app.voice.typing_in(channel):
+                        msg = await channel.send(file=upload, allowed_mentions=NO_PINGS)
                 return gif["link"], msg
-            await asyncio.sleep(random.uniform(0.8, 2.5))
+            await self._beat(channel)
             if self.messages.muted(channel):
                 return None, None
             msg = await channel.send(gif["link"], allowed_mentions=NO_PINGS)
@@ -203,6 +205,10 @@ class Extras(Component):
         except Exception:
             log.warning("gif failed", exc_info=True)
             return None, None
+
+    async def _beat(self, channel):
+        if not self.messages.instant(channel):
+            await asyncio.sleep(random.uniform(0.8, 2.5))
 
     async def after_reply(self, channel, lines):
         if self.messages.muted(channel):
@@ -216,7 +222,7 @@ class Extras(Component):
             try:
                 sticker = await self.pick_sticker(guild, lines)
                 if sticker is not None:
-                    await asyncio.sleep(random.uniform(0.8, 2.5))
+                    await self._beat(channel)
                     if self.messages.muted(channel):
                         return None, None
                     msg = await channel.send(stickers=[sticker], allowed_mentions=NO_PINGS)

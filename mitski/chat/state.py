@@ -24,6 +24,7 @@ class ChatState:
         self.engaged = {}
         self.channel_locks = {}
         self.addressed = BoundedDict(5000)
+        self.answered = BoundedDict(5000)
         self.chime_rolls = BoundedDict(2000)
         self.requeued = BoundedSet(2000)
         self.last_history = BoundedDict(64)

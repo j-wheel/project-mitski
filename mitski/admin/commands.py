@@ -62,6 +62,13 @@ NO_VOICE = LiveList(
     "- can hop into vc by herself in {} again",
     "{} wasn't excluded",
 )
+NO_DELAY = LiveList(
+    "DELAY_EXCLUDE",
+    "+ answers as fast as she can in {}",
+    "already answers as fast as she can in {}",
+    "- takes her time in {} again",
+    "{} wasn't excluded",
+)
 MUTED = LiveList("MUTED_CHANNELS", "+ muted in {}", "already muted in {}", "- unmuted in {}", "wasn't muted in {}")
 AMODS = LiveList(
     "AMOD",
@@ -82,6 +89,8 @@ NEEDS_IDS = {
     "sleepinclude",
     "novoice",
     "yesvoice",
+    "nodelay",
+    "yesdelay",
     "sleep",
     "addp",
     "delp",
@@ -388,6 +397,16 @@ class AdminCommands(Component):
     async def _listnovoice(self, call):
         listing = [self.guild_label(g) for g in sorted(self.cfg.voice_exclude)]
         return [f"**no vc by herself ({len(listing)})**\n" + ("\n".join(listing) or "none, she can hop in anywhere")]
+
+    async def _nodelay(self, call):
+        return self._add(NO_DELAY, self.cfg.no_delay, self.server_ids(call.ids), self.guild_label)
+
+    async def _yesdelay(self, call):
+        return self._remove(NO_DELAY, self.cfg.no_delay, self.server_ids(call.ids), self.guild_label)
+
+    async def _listnodelay(self, call):
+        listing = [self.guild_label(g) for g in sorted(self.cfg.no_delay)]
+        return [f"**no delays ({len(listing)})**\n" + ("\n".join(listing) or "none, she takes her time everywhere")]
 
     async def _listchannels(self, call):
         listing = [self.channel_label(c) for c in sorted(self.cfg.channels)]

@@ -9,6 +9,7 @@ from mitski.core.component import Component
 from mitski.core.text import cut
 from mitski.core.texts import say, wording
 from mitski.llm import gpu
+from mitski.llm.client import ModelUnavailable
 
 log = logs.get("thoughts")
 
@@ -119,6 +120,8 @@ class InnerThoughts(Component):
                 self.app.pipeline.join_in(channel, target, inner=thought, aim=target.id)
             elif motivation >= 3:
                 self.unsaid[cid].append(thought)
+        except ModelUnavailable as e:
+            log.info("couldn't think about #%s, the model didn't answer (%s)", getattr(channel, "name", cid), e)
         except Exception:
             log.warning("thinking about #%s failed", getattr(channel, "name", cid), exc_info=True)
         finally:

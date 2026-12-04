@@ -17,7 +17,7 @@ UNQUIET = re.compile(
 
 
 class Away:
-    def __init__(self, cfg, exclude=None):
+    def __init__(self, cfg, exclude=None, instant=None):
         self.sleep_on = cfg.SLEEP_MODE
         self.chance = cfg.SLEEP_CHANCE
         hours = cfg.SLEEP_HOURS or [1.5, 4]
@@ -27,6 +27,7 @@ class Away:
         self.bye_chance = cfg.SLEEP_BYE_CHANCE
         self.tick = cfg.SLEEP_CHECK_SEC
         self.exclude = exclude if exclude is not None else set()
+        self.instant = instant if instant is not None else set()
         self.file = JsonFile(cfg.paths.data_file("away.json"), {"quiet": {}, "sleep": {}, "naps": {}})
         self.data = {"quiet": {}, "sleep": {}, "naps": {}}
         self.woke = {}
@@ -133,11 +134,14 @@ class Away:
         t = self.released.pop(str(gid), None)
         return t is not None and time.time() - t < within
 
+    def stays_up(self, gid):
+        return gid is not None and (int(gid) in self.exclude or int(gid) in self.instant)
+
     def naps_today(self, gid):
         return sum(1 for t in self.data["naps"].get(str(gid), []) if time.time() - t < DAY)
 
     def wants_nap(self, gid, late, rng=random):
-        if not self.sleep_on or int(gid) in self.exclude or self.state(gid) is not None:
+        if not self.sleep_on or self.stays_up(gid) or self.state(gid) is not None:
             return False
         if self.naps_today(gid) >= self.max_day:
             return False

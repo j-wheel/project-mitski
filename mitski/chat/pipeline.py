@@ -11,7 +11,7 @@ import discord
 from mitski.brain.answers import answers_it
 from mitski.brain.planner import Thought
 from mitski.chat import convo, guard, shape
-from mitski.chat.addressing import QUESTIONY
+from mitski.chat.addressing import QUESTIONY, asks
 from mitski.chat.messages import clean
 from mitski.chat.patterns import LIST_LINE, LOW_EFFORT, NEVER, PING_TAG, ROBOTIC, SERVILE
 from mitski.chat.policy import explicit
@@ -31,6 +31,8 @@ PLAN_SUMMARY = re.compile(
     r"What to tell them:|What happened, roughly:|What .{1,40} wants:|What you're going for:|If it fits, you could ask"
 )
 TYPING_SETTLE = 7
+INSTANT_MERGE_SEC = 0.4
+INSTANT_POLL_SEC = 0.05
 LIVE_SEC = 120
 COLD_SHARE = 0.3
 QUICK_PACE = (0.15, 0.45)
@@ -191,7 +193,7 @@ class ReplyPipeline(Component):
         routine = self.app.routine
         msg = self.state.waiting.get(key) if key else None
         gid = getattr(getattr(msg, "guild", None), "id", None)
-        if msg is None or routine.looking(gid):
+        if msg is None or self.messages.instant_in(gid) or routine.looking(gid):
             return 0.0, ""
         what = routine.doing(gid)
         kind = "dm" if mode == "dm" else "ping" if self.app.addressing.talks_to_her(msg) else "chat"
@@ -281,9 +283,8 @@ class ReplyPipeline(Component):
             if token is not None:
                 gpu.PRIORITY.reset(token)
 
-    @staticmethod
-    def _waited_on(reply):
-        return reply.mode in ("direct", "dm")
+    def _waited_on(self, reply):
+        return reply.mode in ("direct", "dm") or self.messages.instant(reply.channel)
 
     def _finish(self, reply):
         key, channel = reply.key, reply.channel
@@ -330,7 +331,7 @@ class ReplyPipeline(Component):
             return age > PING_TOO_OLD_SEC
         return age > self.cfg.STALE_SEC
 
-    async def wait_quiet(self, key, max_wait=20.0, debounce=None):
+    async def wait_quiet(self, key, max_wait=20.0, debounce=None, patient=True):
         debounce = self.cfg.DEBOUNCE_SEC if debounce is None else debounce
         start, extra, last = time.monotonic(), 0.0, None
         while time.monotonic() - start < max_wait:
@@ -338,16 +339,17 @@ class ReplyPipeline(Component):
             waiting = self.state.waiting.get(key)
             if waiting is not last:
                 last = waiting
-                extra = self.cfg.DEBOUNCE_UNFINISHED_SEC if looks_unfinished(getattr(waiting, "content", "")) else 0.0
+                unfinished = patient and looks_unfinished(getattr(waiting, "content", ""))
+                extra = self.cfg.DEBOUNCE_UNFINISHED_SEC if unfinished else 0.0
                 if extra:
                     log.debug("%s looks unfinished, waiting %gs more", cut(waiting.content, 60), extra)
             debounce_now = debounce + extra
             typing_at = self.state.last_typing.get(key, NEVER)
             sent_at = self.state.last_msg_time.get(key, NEVER)
-            typed = typing_at <= sent_at or now - typing_at >= TYPING_SETTLE
+            typed = not patient or typing_at <= sent_at or now - typing_at >= TYPING_SETTLE
             if now - sent_at >= debounce_now and typed:
                 return
-            await asyncio.sleep(0.25)
+            await asyncio.sleep(INSTANT_POLL_SEC if not patient else 0.25)
 
     def _pace(self, reply):
         chance = float(self.cfg.QUICK_REPLY_CHANCE)
@@ -362,6 +364,8 @@ class ReplyPipeline(Component):
 
     async def _settle(self, reply):
         key = reply.key
+        if self.messages.instant(reply.channel):
+            return await self._settle_now(reply)
         pace = self._pace(reply)
         debounce = self.cfg.DEBOUNCE_SEC * (QUICK_DEBOUNCE if pace < 1 else 1)
         if key is not None:
@@ -381,6 +385,14 @@ class ReplyPipeline(Component):
             reply.took_key = True
         if ready.done() or getattr(reply.trigger, "id", None) != reply.ready_for:
             log.debug("[%s] got ready early: %s", reply.tag, "done" if ready.done() else "for an older message")
+        return True
+
+    async def _settle_now(self, reply):
+        key = reply.key
+        if key is not None:
+            await self.wait_quiet(key, max_wait=INSTANT_MERGE_SEC * 2, debounce=INSTANT_MERGE_SEC, patient=False)
+            reply.trigger = self.state.waiting.pop(key, reply.trigger)
+            reply.took_key = True
         return True
 
     async def _get_ready(self, reply):
@@ -918,6 +930,8 @@ class ReplyPipeline(Component):
             if self._owed(reply) and self.cfg.REACTIONS:
                 await self.app.reactions.react(reply.anchor)
             return reply.stop("mixed up")
+        if verdict == "moved":
+            self._move_to(reply, other)
         if verdict == "other" and not await self._redirect(reply, other):
             return reply.stop("wrong message")
         if verdict == "general":
@@ -971,6 +985,18 @@ class ReplyPipeline(Component):
             return v2, o2, m2
         log.info("the rewrite didn't work either: %s", " | ".join(retry))
         return verdict, other, mixed
+
+    def _move_to(self, reply, other):
+        log.info(
+            "[%s] it answers %s's other message %r, replying to that one instead",
+            reply.tag,
+            self.messages.call(other.author),
+            cut(self.messages.text(other), 60),
+        )
+        Metrics.event("moved to their other message")
+        reply.anchor = reply.addr = other
+        reply.owned[other.id] = other.author.id
+        reply.things = None
 
     async def _redirect(self, reply, other):
         anchor, owed = reply.anchor, self._owed(reply)
@@ -1033,6 +1059,7 @@ class ReplyPipeline(Component):
             ping_chance=self.cfg.PING_CHANCE,
             crowded=bool(to_id and self.app.addressing.juggling(reply.channel.id, to_id)),
             can_ping=addr is not None and self.app.sender.may_ping(addr.author),
+            asked=addr is not None and asks(getattr(addr, "content", "")),
         )
         since = [a for a in after if a not in (self.me.id, d.to_id)]
         d.reply_ping = self._reply_ping(bool(since))
@@ -1106,7 +1133,18 @@ class ReplyPipeline(Component):
         self.app.activity.note("replies")
         return True
 
+    def _mark_answered(self, reply):
+        aimed = reply.delivery.msg or reply.addr
+        if aimed is None or not reply.sent:
+            return
+        covered = {aimed.id}
+        covered |= {m.id for m in reply.burst if m.author.id == aimed.author.id and m.id <= aimed.id}
+        covered |= {t[0].id for t in reply.targets or [] if t and t[0] is not None}
+        for mid in covered:
+            self.state.answered[mid] = reply.sent[-1].id
+
     async def _aftercare(self, reply):
+        self._mark_answered(reply)
         channel, mode, trigger, delivery = reply.channel, reply.mode, reply.trigger, reply.delivery
         shown = [m.content for m in reply.sent if getattr(m, "content", None)] or reply.lines
         to_user = delivery.user or (trigger.author if reply.direct else None)

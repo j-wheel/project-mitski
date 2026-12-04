@@ -225,8 +225,19 @@ button.mini { padding: 1px 7px; font-size: 11px; }
 .mem-add input { flex: 1; }
 
 .graph-wrap { position: relative; }
-#graph { cursor: grab; background: var(--log-bg); border: 1px solid var(--border); }
-.graph-tip { position: absolute; background: var(--side); color: #fff; padding: 7px 10px; border-radius: 3px; font-size: 12px; pointer-events: none; z-index: 5; }
+#graph { cursor: grab; background: radial-gradient(ellipse at center, var(--card) 0%, var(--log-bg) 75%); border: 1px solid var(--border); border-radius: 4px; }
+.graph-tip { position: absolute; background: var(--side); color: #fff; padding: 7px 10px; border-radius: 4px; font-size: 12px; pointer-events: none; z-index: 5; box-shadow: 0 2px 8px rgba(0,0,0,.25); max-width: 320px; }
+.map-info { position: absolute; top: 22px; right: 22px; width: 290px; max-height: calc(100% - 80px); overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-top: 3px solid var(--head); border-radius: 4px; padding: 10px 12px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.18); z-index: 4; }
+.map-info ul { margin: 4px 0 8px; padding-left: 16px; }
+.map-info li { margin: 2px 0; }
+.m-close { float: right; }
+.m-sec { margin-top: 8px; font-weight: 600; color: var(--muted); text-transform: uppercase; font-size: 10px; letter-spacing: .4px; }
+.m-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.m-path { margin-top: 6px; line-height: 1.8; }
+.m-key { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; white-space: nowrap; }
+.m-key i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; }
+.m-star { color: #f5b400; }
+#s-path-form { margin-left: auto; font-size: 13px; }
 
 #cloud { background: var(--log-bg); border: 1px solid var(--border); }
 .tree-wrap { overflow: auto; max-height: 70vh; }

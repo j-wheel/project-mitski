@@ -124,7 +124,7 @@ class App:
         self.style = Style(cfg)
 
         self.owner = Owner(cfg)
-        self.away = Away(cfg, exclude=cfg.sleep_exclude)
+        self.away = Away(cfg, exclude=cfg.sleep_exclude, instant=cfg.no_delay)
         self.reminders = Reminders(cfg)
 
         self.llm = LlamaClient(self)

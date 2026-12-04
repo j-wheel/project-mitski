@@ -28,7 +28,8 @@ Every message goes through `chat/router.py`:
    whether she joins in by herself
 
 A reply is queued as its own numbered job (`#12` in the log), one at a time per channel. She waits until she'd
-plausibly see it: right away when she's free, later when her routine has her busy, gaming or asleep.
+plausibly see it: right away when she's free, later when her routine has her busy, gaming or asleep (never later in
+servers on `DELAY_EXCLUDE`).
 
 ## The stages
 
@@ -40,7 +41,8 @@ settle     wait for them to stop typing, read delay
 compose    build the context, plan (search, tools, reminders), write a draft
 polish     clean the draft, keep it in her own voice, retry if it echoes people, repeats her notes or sounds like an
            assistant, check it answers the question
-aim        check who the draft is really for, rewrite it, drop it if it fits someone else or the chat moved on
+aim        check who and which message the draft is really for: move it to their other message if it answers that
+           one, rewrite it, drop it if it fits someone else or the chat moved on
 verify     on the final text: her life story, the coherence check and the safety check, then every per-line check
            one last time on exactly what gets sent, so no rewrite skips one
 deliver    reply, ping or plain message, typed out line by line ("is typing" only shows here, never while the model works)
@@ -48,9 +50,35 @@ aftercare  memory, reactions, dm follow-ups, the log channel
 ```
 
 During settle, while she "reads", the chat is already fetched, her memory of them looked up and her plan worked out,
-so most of the model work hides behind the delay a person would take anyway. Checks that need her helper model run
+so most of the model work hides behind the delay a person would take anyway. In servers on `DELAY_EXCLUDE`
+(`!nodelay`) settle only waits a moment (0.4 seconds) to catch a message sent right after another, and deliver sends
+without typing or pauses, so the time to a reply there is just the model's. Checks that need her helper model run
 in verify, after aim, so they're done once on the text that actually goes out instead of on a draft that might still
 be rewritten.
+
+### Which message she answers, and how
+
+When someone sends a few messages in a row, she answers them together. That group is their recent messages up to
+150 seconds apart, without:
+
+- ones she already replied to: every reply she sends remembers the messages it covered, and a discord reply of hers
+  to a message counts too, even from before a restart
+- old small talk with more than 4 other people's messages since; an unanswered question to her still counts, since
+  it would otherwise go unanswered
+
+Her reply goes to the message it fits best: one that talks to her, or asks something (stretched spellings like
+"whyy" or "whaaat" count), the newer the better. After she writes it, the aim check asks her helper model which message
+it really answers. When that's another message from the same person, it goes to that one instead of being sent to the
+wrong one.
+
+Then how it goes out:
+
+- Nobody else talked since: a discord reply or a plain message (`REPLY_BACK_CHANCE` when they talked to her,
+  `ACTIVE_REPLY_CHANCE` otherwise).
+- The message isn't their latest and others talked since, or 3+ of their own messages came after it: a discord
+  reply, so it's clear which one she means.
+- A question, or 4+ other people's messages since: a discord reply.
+- A few others talked since: an @ping (`PING_CHANCE`) or a discord reply.
 
 ## Her prompt
 

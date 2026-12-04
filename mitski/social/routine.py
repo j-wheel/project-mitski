@@ -180,12 +180,17 @@ class Routine(Component):
         if guild_id is None:
             return False
         away = getattr(self.app, "away", None)
-        exclude = away.exclude if away is not None else self.cfg.sleep_exclude
-        return int(guild_id) in exclude
+        if away is not None:
+            return away.stays_up(guild_id)
+        return int(guild_id) in self.cfg.sleep_exclude or int(guild_id) in self.cfg.no_delay
 
     def spell(self, now=None, guild_id=None):
         spell = self._spell(now)
-        if spell is not None and spell.level == ASLEEP and self.awake_here(guild_id):
+        if spell is None:
+            return None
+        if guild_id is not None and int(guild_id) in self.cfg.no_delay:
+            return None
+        if spell.level == ASLEEP and self.awake_here(guild_id):
             return None
         return spell
 

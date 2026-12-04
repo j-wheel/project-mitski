@@ -444,6 +444,7 @@ async function loadServers() {
     channel_count: s.channels.length,
     joins_vc: s.voice_excluded ? 0 : 1,
     sleeps: s.sleep_excluded ? 0 : 1,
+    instant: s.no_delay ? 1 : 0,
   }));
   renderServers();
 }
@@ -458,6 +459,7 @@ function renderServers() {
       <td>${s.channels.map(c => `#${esc(c.name)}`).join(", ") || '<span class="muted">none</span>'}</td>
       <td><input type="checkbox" data-act="voice"${s.voice_excluded ? "" : " checked"}></td>
       <td><input type="checkbox" data-act="sleep"${s.sleep_excluded ? "" : " checked"}></td>
+      <td><input type="checkbox" data-act="instant" title="no reading or typing delays, no typing indicator, no slowing down in busy chats"${s.no_delay ? " checked" : ""}></td>
       <td class="nowrap"><button class="ghost" data-act="channels">channels</button> <button class="ghost" data-act="notes">notes</button> <button class="ghost" data-act="setup" title="rules, questions and onboarding the server still wants">setup</button> <a class="btn ghost" href="#gate/${s.id}" title="verify buttons, captchas and whatever else the server puts in front of new people">get in</a> <button class="danger" data-act="leave">leave</button></td>
     </tr>`).join("");
 }
@@ -467,7 +469,8 @@ $("#servers tbody").addEventListener("change", async e => {
   const id = row.dataset.id, act = e.target.dataset.act;
   const cmd = act === "mode" ? `modeset ${e.target.value} ${id}`
     : act === "voice" ? `${e.target.checked ? "yesvoice" : "novoice"} ${id}`
-    : act === "sleep" ? `${e.target.checked ? "sleepinclude" : "sleepexclude"} ${id}` : null;
+    : act === "sleep" ? `${e.target.checked ? "sleepinclude" : "sleepexclude"} ${id}`
+    : act === "instant" ? `${e.target.checked ? "nodelay" : "yesdelay"} ${id}` : null;
   if (!cmd) return;
   try { toast(await run(cmd)); } catch (err) { toast(err.message); }
   loadServers();

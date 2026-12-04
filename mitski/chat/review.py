@@ -105,8 +105,10 @@ class DraftReview(Component):
         if verdict != "other":
             return verdict, None, mixed
         m = pool[i]
-        if m.author.id == anchor.author.id:
+        if m.id == anchor.id:
             return "fits", None, mixed
+        if m.author.id == anchor.author.id:
+            return ("other" if self.app.addressing.answered(m) else "moved"), m, mixed
         if m.author.id == self.me.id:
             to = self.state.addressed.get(m.id)
             if to == anchor.author.id:
@@ -116,6 +118,8 @@ class DraftReview(Component):
         return "other", m, mixed
 
     def already_answered(self, m):
+        if m.id in self.state.answered:
+            return True
         me = self.me.id
         for mid, uid in self.state.chan_log.get(m.channel.id, ()):
             if uid == me and mid > m.id and self.state.addressed.get(mid) == m.author.id:

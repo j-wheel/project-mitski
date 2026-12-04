@@ -17,7 +17,7 @@ SAFE_HOSTS = (
 )
 GIF_LINK = re.compile(
     r"https?://(?:www\.)?(?:tenor\.com/\S*view/\S+|giphy\.com/(?:gifs|stickers)/\S+|media\d?\.giphy\.com/\S+|"
-    r"i\.giphy\.com/\S+)",
+    r"i\.giphy\.com/\S+|klipy\.com/(?:gifs|stickers|clips)/\S+)",
     re.I,
 )
 SCREENSHOT_NAME = re.compile(r"screen ?shot|screen_?cap|snip")
@@ -44,6 +44,8 @@ def gif_title(url):
     m = re.search(r"tenor\.com/(?:[\w-]+/)?view/([\w-]+?)-gif-\d+", url or "", re.I)
     if not m:
         m = re.search(r"giphy\.com/(?:gifs|stickers)/(?:[\w-]+/)?([\w-]+)-[A-Za-z0-9]{6,}(?:$|[/?#])", url or "", re.I)
+    if not m:
+        m = re.search(r"klipy\.com/(?:gifs|stickers|clips)/([\w-]+)", url or "", re.I)
     if not m:
         return ""
     return " ".join([w for w in m.group(1).split("-") if w and not w.isdigit()][:8])

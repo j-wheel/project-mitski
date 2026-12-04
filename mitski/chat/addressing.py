@@ -23,6 +23,20 @@ GREETING_TO = re.compile(
     re.I,
 )
 MAX_PIECES = 8
+BURST_OTHERS = 4
+OLD_IN_BURST_SEC = 90
+STRETCHED = re.compile(r"([a-z])\1+", re.I)
+
+
+def squeeze(text):
+    return STRETCHED.sub(r"\1", text or "")
+
+
+def asks(text):
+    text = clean(text or "")
+    return bool(QUESTIONY.search(text) or QUESTIONY.search(squeeze(text)))
+
+
 LEAD_IN = re.compile(r"\b(?:hey+|hi+|yo+|ok|okay|omg|bro|girl|lol|lmao|ugh|wait|and|but|so|oi|bruh|wtf|damn)\b")
 TRAILING = re.compile(r"\b(?:lol|lmao|lmfao|haha\w*|hehe\w*|xd|fr|ngl|tbh|pls|plz|ok|okay|rn|bro|frfr|istg)\b")
 ABOUT_HER = re.compile(
@@ -126,8 +140,18 @@ class Addressing(Component):
         replying_to_her = getattr(getattr(ref, "author", None), "id", None) == self.me.id
         return not replying_to_her or f"<@{self.me.id}>" in msg.content or f"<@!{self.me.id}>" in msg.content
 
+    def answered(self, m):
+        if m.id in self.state.answered:
+            return True
+        me = self.me.id
+        return any(
+            x.author.id == me and x.reference is not None and x.reference.message_id == m.id
+            for x in self.state.last_history.get(m.channel.id, [])
+        )
+
     def burst_of(self, target, msgs, window=150):
         out = [target]
+        others = 0
         for m in reversed([m for m in msgs if m.id < target.id]):
             if m.author.id == self.me.id:
                 to = self.state.addressed.get(m.id, "?")
@@ -138,11 +162,16 @@ class Addressing(Component):
                     break
                 continue
             if m.author.id != target.author.id:
+                others += 1
                 continue
+            if self.answered(m):
+                break
             if (out[0].created_at - m.created_at).total_seconds() > window or len(out) >= 5:
                 break
             if m.guild is not None and self.for_someone_else(m) and not self.talks_to_her(m):
                 continue
+            if others > BURST_OTHERS and not (self.talks_to_her(m) and asks(m.content)):
+                break
             out.insert(0, m)
         return out
 
@@ -150,10 +179,14 @@ class Addressing(Component):
         return " / ".join(t for t in (self.messages.text(m) for m in burst) if t)
 
     def anchor_of(self, burst):
+        newest = burst[-1].created_at
+
         def score(m):
             text = clean(m.content)
-            s = (2 if self.talks_to_her(m) else 0) + (2 if QUESTIONY.search(text) else 0) + (1 if len(text) > 15 else 0)
+            s = (2 if self.talks_to_her(m) else 0) + (2 if asks(text) else 0) + (1 if len(text) > 15 else 0)
             if LOW_EFFORT.match(text) or JUST_HI.match(text):
+                s -= 1
+            if (newest - m.created_at).total_seconds() > OLD_IN_BURST_SEC:
                 s -= 1
             return s, m.id
 

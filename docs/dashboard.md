@@ -61,8 +61,8 @@ Operating her:
   `blacklist add ...`), with history (up and down arrows) and a searchable list of every command. What a command says
   later, like "maintenance done", shows up there too. `!mute`, `!unmute` and `!printchat` need a Discord channel, so
   they only work there
-- Servers: every server she's in, with its safety mode, whether she joins vc by herself and whether she sleeps there,
-  all changeable from the table. "channels" lists every channel by category to tick the ones she talks in, "notes"
+- Servers: every server she's in, with its safety mode, whether she joins vc by herself, whether she sleeps there
+  and whether she answers there with no delays (`!nodelay`), all changeable from the table. "channels" lists every channel by category to tick the ones she talks in, "notes"
   shows what she knows about the server, "setup" goes through anything the server still wants from her (see
   [Joining servers](#joining-servers)), "get in" opens the server's verify channels (see
   [Verify bots and gates](#verify-bots-and-gates)), and "leave" leaves it. Paste an invite at the top to have her
@@ -89,10 +89,21 @@ Her world:
   category with the older versions it replaced, what used to be true, inside jokes, open threads, every past
   conversation, and how she feels about them with what changed it. Forget any of it, add facts, set profile fields,
   write their notes now or have her rethink them. "herself" shows what she remembers about herself
-- Relationships: everyone she knows as a living web around her. The closer and greener someone is, the more she likes
-  them, and the bigger, the more they've talked to her. Dashed lines join people who come up in each other's memories,
-  grey ones people who talk to each other in her channels. Drag people around, scroll to zoom, hover for details,
-  click to open their memory
+- Relationships: maps of everyone she knows, in four modes. Drag things around, scroll to zoom, hover for details,
+  click someone to focus on them and double-click to open their memory
+  - Her & them: everyone as a living web around her. The closer and greener someone is, the more she likes them, and
+    the bigger, the more they've talked to her. Dashed lines join people who come up in each other's memories, grey
+    ones people who talk to each other in her channels
+  - Who knows who: the people she knows and how they know each other, from what she remembers ("her best friend is
+    bob", "dating cara", "can't stand dave") and who talks to whom in her chats. Lines show the kind of tie (friends,
+    best friends, partners, family, school or work, a crush, exes, beef), friend groups are found by themselves and
+    drawn as soft blobs, and a ★ marks her own discord friends. Click someone to see their circle: who they're linked
+    to and their friends of friends. "How do … and … know each other?" shows the shortest chain between two people
+  - Countries: people around the country they live in, from their profile and what they've told her, with countries
+    roughly where they are on the globe. A dotted line goes to where they're originally from when that's elsewhere
+  - Interests: people and the games, music, shows and other things they're into (from her notes on them), with gold
+    lines between people who have the most in common. Rare things shared count for more than common ones. Click
+    someone to see what they're into and who they're most alike, or an interest to see who's into it
 - Words: a word cloud of what she (or anyone) says most, and a word tree: pick a word and see what comes after it, or
   before it, branching by how often. Click a word in the cloud or the tree to grow the tree from there. Below them,
   the emoji she (or anyone) uses as bubbles, bigger the more they're used. Server emoji show as their picture when

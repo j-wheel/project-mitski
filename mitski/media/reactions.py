@@ -114,7 +114,7 @@ class Reactions(Component):
             minor = self.app.ages.is_minor(msg.author)
             if self.app.policy.breaks(str(getattr(emoji, "name", emoji)), msg.channel, minor):
                 return None
-            if delay:
+            if delay and not self.messages.instant(msg.channel):
                 await asyncio.sleep(delay)
             if self.messages.muted(msg.channel):
                 return None
@@ -139,7 +139,8 @@ class Reactions(Component):
         return emoji
 
     async def ambient(self, msg):
-        await asyncio.sleep(random.uniform(3, 30))
+        if not self.messages.instant(msg.channel):
+            await asyncio.sleep(random.uniform(3, 30))
         if self.app.maintenance.paused or getattr(self.app, "stopping", False):
             return
         emoji = await self.react(msg, quick=True)

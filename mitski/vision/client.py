@@ -13,6 +13,7 @@ NOT_SUPPORTED = re.compile(
     r"image input is not supported|mmproj|multimodal|vision.*not|not.*vision|does not support image", re.I
 )
 TIMEOUT = aiohttp.ClientTimeout(total=120)
+SHARED_TIMEOUT = aiohttp.ClientTimeout(total=45)
 
 
 class VisionUnsupported(RuntimeError):
@@ -28,6 +29,7 @@ class VisionClient:
         self.model = str(cfg.VISION_MODEL or "").strip() or (str(cfg.LLM_MODEL or "") if self.same_server else "")
         self.key = cfg.VISION_KEY or (cfg.get("LLM_KEY") if self.same_server else "")
         self.lock = app.gpu if self.same_server else asyncio.Semaphore(2)
+        self.timeout = SHARED_TIMEOUT if self.same_server else TIMEOUT
         self.extra = {}
 
     @property
@@ -104,7 +106,7 @@ class VisionClient:
 
     async def _post(self, payload):
         url = f"{self.url}/v1/chat/completions"
-        async with self.app.http.post(url, json=payload, headers=self.headers, timeout=TIMEOUT) as r:
+        async with self.app.http.post(url, json=payload, headers=self.headers, timeout=self.timeout) as r:
             if r.status == 200:
                 return 200, "", await r.json(content_type=None)
             return r.status, (await r.text())[:300], {}

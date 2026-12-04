@@ -3,6 +3,8 @@ import re
 
 from mitski.core.texts import say, wording
 
+BUSY_GAP = 4
+
 
 class Delivery:
     def __init__(self, kind="plain", msg=None, user=None, at_end=False, why="", reply_ping=None):
@@ -33,6 +35,7 @@ def decide(
     ping_chance=0.25,
     can_ping=True,
     crowded=False,
+    asked=False,
     rng=None,
 ):
     rng = rng or random.Random()
@@ -41,18 +44,18 @@ def decide(
     them = addr.author
     others = [a for a in after if a not in (her_id, them.id)]
     theirs = sum(1 for a in after if a == them.id)
+    if theirs and (others or theirs >= 3):
+        return Delivery("reply", addr, them, why="an older message of theirs")
     if not others and not crowded:
-        if theirs >= 3:
-            return Delivery("reply", addr, them, why="an older message of theirs")
         if rng.random() < (reply_back if explicit else casual_reply):
             return Delivery("reply", addr, them)
         return Delivery("plain", addr, them)
-    content = getattr(addr, "content", "") or ""
-    far = len(after) >= 8 and theirs == 0
-    asked_long_ago = "?" in content and len(after) >= 6
-    if can_ping and not asked_long_ago and rng.random() < min(1.0, ping_chance * (1.6 if far else 1.0)):
-        return Delivery("ping", addr, them, at_end=rng.random() < 0.2, why=_why(others, crowded))
-    return Delivery("reply", addr, them, why=_why(others, crowded))
+    why = _why(others, crowded)
+    if len(others) >= BUSY_GAP or (asked and others):
+        return Delivery("reply", addr, them, why=why)
+    if can_ping and rng.random() < ping_chance:
+        return Delivery("ping", addr, them, at_end=rng.random() < 0.2, why=why)
+    return Delivery("reply", addr, them, why=why)
 
 
 def _why(others, crowded):

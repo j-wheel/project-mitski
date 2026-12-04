@@ -19,6 +19,12 @@ CACHE_VERSION = 2
 CACHE_KEEP = 3000
 RETRY_AFTER = 600
 HOUR = 3600
+PREFETCH_WAIT_SEC = 15
+
+
+def where(it):
+    source = it.source[1] if it.source else None
+    return it.url or getattr(source, "url", None) or (source if isinstance(source, str) else None) or it.key
 
 
 async def sticker_description(sticker):
@@ -113,32 +119,41 @@ class Vision:
         key = f"s{sticker_id}"
         return self.cache.get(key, {}).get("tag") or self.meta.get(key)
 
-    async def prefetch(self, msgs, skip_author=None):
+    async def prefetch(self, msgs, skip_author=None, wait=PREFETCH_WAIT_SEC):
         if not self.active:
             return
-        todo = [
-            self.look(it, m)
+        started = [
+            self._start(it, m)
             for m in list(msgs)[-self.cfg.VISION_CONTEXT_MSGS :]
             if skip_author is None or m.author.id != skip_author
             for it in self.items(m)
         ]
-        if todo:
-            await asyncio.gather(*todo, return_exceptions=True)
+        todo = [t for t in started if t is not None]
+        if not todo:
+            return
+        _, pending = await asyncio.wait(todo, timeout=wait)
+        if pending:
+            log.info("still looking at %d picture(s) after %ds, going on without them for now", len(pending), wait)
 
     def warm(self, m):
         if self.active and self.items(m):
             self.app.tasks.spawn(self.prefetch([m]), name=f"vision-warm-{m.id}")
 
-    async def look(self, it, m=None, background=False):
+    def _start(self, it, m=None, background=False):
         entry = self.cache.get(it.key)
         if entry and ("tag" in entry or time.time() - entry.get("fail", 0) < RETRY_AFTER):
-            return
+            return None
         task = self.inflight.get(it.key)
         if task is None:
             task = asyncio.get_running_loop().create_task(self._look(it, m, background))
             self.inflight[it.key] = task
             task.add_done_callback(lambda _t, key=it.key: self.inflight.pop(key, None))
-        await asyncio.shield(task)
+        return task
+
+    async def look(self, it, m=None, background=False):
+        task = self._start(it, m, background)
+        if task is not None:
+            await asyncio.shield(task)
 
     def _budget(self, background=False):
         limit = self.cfg.VISION_INDEX_PER_HOUR if background else self.cfg.VISION_MAX_PER_HOUR
@@ -179,8 +194,19 @@ class Vision:
         except VisionUnsupported as e:
             self._unsupported(str(e))
             self._failed(it)
+        except TimeoutError:
+            log.warning(
+                "couldn't look at %s %s: the vision model didn't answer within %ds",
+                it.kind,
+                where(it),
+                int(self.client.timeout.total),
+            )
+            self._failed(it)
+        except aiohttp.ClientError as e:
+            log.warning("couldn't look at %s %s: %s", it.kind, where(it), e)
+            self._failed(it)
         except Exception:
-            log.warning("couldn't look at %s %s", it.kind, it.key, exc_info=True)
+            log.warning("couldn't look at %s %s", it.kind, where(it), exc_info=True)
             self._failed(it)
 
     async def _sticker_meta(self, it):

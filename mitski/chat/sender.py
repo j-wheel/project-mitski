@@ -169,8 +169,9 @@ class Sender(Component):
         log.info("fixed a typo %s: %s -> %s", how, *typo)
 
     async def _star(self, channel, word):
-        async with self.app.voice.typing_in(channel):
-            await asyncio.sleep(random.uniform(0.4, 1.2))
+        if not self.messages.instant(channel):
+            async with self.app.voice.typing_in(channel):
+                await asyncio.sleep(random.uniform(0.4, 1.2))
         msg = await channel.send(typos.star(word, random), allowed_mentions=NO_PINGS)
         self.last_sent[channel.id] = msg.id
         self.state.recent_said[channel.id].append(msg.content)
@@ -186,7 +187,8 @@ class Sender(Component):
         sticker = self.app.emojis.find_sticker(out.guild, name)
         if sticker is None or not self.app.policy.fits(out.guild, sticker.name):
             return
-        await asyncio.sleep(random.uniform(0.6, 1.8))
+        if not self.messages.instant(out.channel):
+            await asyncio.sleep(random.uniform(0.6, 1.8))
         if self.messages.muted(out.channel):
             return
         try:
@@ -195,6 +197,8 @@ class Sender(Component):
             log.warning("sticker failed: %s", e)
 
     async def _type(self, out, line, already_typed, longest=None):
+        if self.messages.instant(out.channel):
+            return
         longest = TYPING_MAX if longest is None else longest
         seconds = min(len(line) / (self.cfg.TYPING_CPS * random.uniform(0.8, 1.2)), longest) + random.uniform(0.2, 0.8)
         if not out.sent:

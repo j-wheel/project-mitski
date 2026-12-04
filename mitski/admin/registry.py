@@ -123,6 +123,19 @@ GROUPS = (
         ),
     ),
     (
+        "speed",
+        (
+            Command(
+                "nodelay",
+                ("nd", "fast"),
+                "<server ...>",
+                "servers where she answers as fast as she can: no delays, no typing, no slowing down (dms stay normal)",
+            ),
+            Command("yesdelay", ("yd", "slow"), "<server ...>", "undo nodelay"),
+            Command("listnodelay", ("lnd", "listfast"), "", "servers where she answers as fast as she can"),
+        ),
+    ),
+    (
         "words",
         (
             Command(

@@ -63,6 +63,10 @@ has a comment explaining it.
   delay and wait, and now and then out of the blue too (`QUICK_REPLY_CHANCE`). While she "reads", the chat is
   already being fetched and her plan worked out, so the model work mostly hides behind the delay a person would
   take anyway. She stops waiting as soon as someone has sent their message, not seconds after they stopped typing
+- Can drop all of that in chosen servers (`DELAY_EXCLUDE`, `!nodelay`): there she answers as fast as she can, with
+  no read or typing delays, no "is typing", no waiting for people to finish, no pauses between her messages, no
+  slowing down in busy chats, and her routine never keeps her busy or asleep there. Her replies there go first on the
+  GPU, like direct ones. What she says and how she types it don't change, and dms stay as they are
 - Types like a person: lowercase, slang, a few quick messages in a row, typing delays, and now and then a small typo
   (a neighbouring key, two letters swapped, a missed letter) that she sometimes fixes a few seconds later, by editing
   the message or with a quick "*word"

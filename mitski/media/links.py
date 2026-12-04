@@ -16,7 +16,7 @@ log = logs.get("links")
 
 URL = re.compile(r"https?://[^\s<>|`\"']+", re.I)
 ELSEWHERE = re.compile(
-    r"(?:^|\.)(?:discord(?:app)?\.(?:com|gg|net)|discord\.media|tenor\.com|giphy\.com|youtube\.com|youtu\.be|"
+    r"(?:^|\.)(?:discord(?:app)?\.(?:com|gg|net)|discord\.media|tenor\.com|giphy\.com|klipy\.com|youtube\.com|youtu\.be|"
     r"youtube-nocookie\.com)$",
     re.I,
 )

@@ -2,6 +2,7 @@ import asyncio
 import itertools
 import json
 import logging
+import re
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,7 +16,7 @@ from mitski.config.settings import LIVE_LISTS, coerce, is_range, prefix_problem
 from mitski.core import logs
 from mitski.core.component import Component
 from mitski.core.metrics import _pct
-from mitski.dashboard import views
+from mitski.dashboard import maps, views
 from mitski.dashboard.activity import LogTap
 from mitski.dashboard.auth import PIN_MIN, SESSION_DAYS, Auth, pin_problem
 from mitski.dashboard.discord_ops import Captchas, Ops
@@ -24,6 +25,7 @@ from mitski.dashboard.gate import Gate
 log = logs.get("dashboard")
 
 STATIC = Path(__file__).resolve().parent / "static"
+STATIC_LINK = re.compile(r'\b(src|href)="/static/([\w.-]+)"')
 COOKIE = "mitski_dashboard"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 ANY_HOST = {"0.0.0.0", "::", ""}
@@ -31,6 +33,7 @@ NOT_HERE = {"mute", "unmute", "printchat"}
 LOG_LINES = 400
 PEOPLE_MAX = 500
 GRAPH_CACHE_SEC = 60
+MAPS = {"social": maps.social_web, "countries": maps.countries_map, "interests": maps.interests_map}
 MOOD_EVERY_SEC = 600
 PEOPLE_SORTS = {"name", "talks", "facts", "like", "trust", "hurt", "last_seen"}
 STREAM_PING_SEC = 20
@@ -40,6 +43,18 @@ LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 async def _wrap(key, call):
     return {key: await call}
+
+
+def versioned(page):
+    def stamp(m):
+        name = m.group(2)
+        try:
+            version = int((STATIC / name).stat().st_mtime)
+        except OSError:
+            return m.group(0)
+        return f'{m.group(1)}="/static/{name}?v={version}"'
+
+    return STATIC_LINK.sub(stamp, page.read_text(encoding="utf-8"))
 
 
 class WebChannel:
@@ -102,6 +117,7 @@ class Dashboard(Component):
         self.url = ""
         self.moodlog = views.MoodLog()
         self._graph_cache = None
+        self._map_cache = {}
         self.ops = Ops(app)
         self.captchas = Captchas(self)
         self.gate = Gate(app, self)
@@ -144,6 +160,7 @@ class Dashboard(Component):
                 web.get("/api/memory/her", self._her_memory),
                 web.get("/api/memory/{uid}", self._memory),
                 web.get("/api/graph", self._graph),
+                web.get("/api/graph/{kind}", self._map),
                 web.get("/api/words", self._words),
                 web.get("/api/wordtree", self._wordtree),
                 web.get("/api/chats", self._chats),
@@ -227,7 +244,11 @@ class Dashboard(Component):
             return web.Response(status=403, text="this dashboard only answers on its own address")
         if request.method == "POST" and request.headers.get("X-Mitski") != "1":
             return web.json_response({"error": "missing header"}, status=403)
-        if request.path.startswith("/static/") or request.path in OPEN or self._logged_in(request):
+        if request.path.startswith("/static/"):
+            response = await handler(request)
+            response.headers["Cache-Control"] = "no-cache"
+            return response
+        if request.path in OPEN or self._logged_in(request):
             return await handler(request)
         return web.json_response({"error": "not logged in"}, status=401)
 
@@ -299,7 +320,8 @@ class Dashboard(Component):
 
     async def _index(self, request):
         page = "index.html" if self._logged_in(request) else "login.html"
-        return web.FileResponse(STATIC / page, headers={"Cache-Control": "no-store"})
+        html = await asyncio.to_thread(versioned, STATIC / page)
+        return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     async def _summary(self, request):
         app, cfg = self.app, self.cfg
@@ -452,6 +474,7 @@ class Dashboard(Component):
                     "channels": channels,
                     "voice_excluded": g.id in cfg.voice_exclude,
                     "sleep_excluded": g.id in cfg.sleep_exclude,
+                    "no_delay": g.id in cfg.no_delay,
                     "away": app.away.state(g.id) or "",
                 }
             )
@@ -486,6 +509,16 @@ class Dashboard(Component):
         if self._graph_cache is None or now - self._graph_cache[0] > GRAPH_CACHE_SEC:
             self._graph_cache = (now, views.graph(self.app))
         return web.json_response(self._graph_cache[1])
+
+    async def _map(self, request):
+        build = MAPS.get(request.match_info["kind"])
+        if build is None:
+            return web.json_response({"error": "no map like that"}, status=404)
+        kind, now = request.match_info["kind"], time.monotonic()
+        cached = self._map_cache.get(kind)
+        if cached is None or now - cached[0] > GRAPH_CACHE_SEC:
+            cached = self._map_cache[kind] = (now, build(self.app))
+        return web.json_response(cached[1])
 
     async def _words(self, request):
         return web.json_response(views.word_cloud(self.app, self._who(request), self._days(request, 30)))

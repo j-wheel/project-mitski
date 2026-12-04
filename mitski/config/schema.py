@@ -380,7 +380,7 @@ SECTIONS = (
             Option(
                 "PING_CHANCE",
                 0.25,
-                "when others talked in between and she has to make clear who she means: chance of an @ping instead of a discord reply (a bit more when their message is far up and they've gone quiet)",
+                "when a few others talked in between and she has to make clear who she means: chance of an @ping instead of a discord reply. a question, a message 4+ others came after, or one that isn't their latest always gets a discord reply, so it's clear what she's answering",
             ),
         ),
     ),
@@ -960,6 +960,13 @@ SECTIONS = (
                 "in a live back-and-forth (she's been talking with them, or spoke there in the last 2 minutes), chance "
                 "she answers quickly this time: her read delay and wait are cut to a fraction. out of the blue it's a "
                 "third of this. 0 = always her usual pace",
+            ),
+            Option(
+                "DELAY_EXCLUDE",
+                [],
+                "server ids where she answers as fast as she can: no reading or typing delays, no typing indicator, "
+                "no waiting for people to finish, no slowing down in busy chats, no being busy or asleep by her "
+                "routine. dms stay as they are",
             ),
         ),
     ),

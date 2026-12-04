@@ -151,6 +151,7 @@ def from_openai(data):
 
 
 TURN_PROBS = 10
+TURN_TIMEOUT_SEC = 20
 WAITED_SEC = 1.0
 JOBS_SHOWN = 8
 PRIME_MIN_TOKENS = 256
@@ -451,6 +452,7 @@ class LlamaClient(Component):
         turns=False,
         probs=0,
         stable=None,
+        timeout=None,
     ):
         if self.breaker.open:
             Metrics.event("model_paused")
@@ -473,7 +475,7 @@ class LlamaClient(Component):
             )
         priority = gpu.BACKGROUND if background else None if helper else gpu.REPLY
         background = background or (helper and gpu.PRIORITY.get() == gpu.BACKGROUND)
-        timeout = self.cfg.LLM_TIMEOUT_SEC * (BACKGROUND_TIMEOUT if background else 1)
+        timeout = timeout or self.cfg.LLM_TIMEOUT_SEC * (BACKGROUND_TIMEOUT if background else 1)
         job = gpu.JOB.get() or ("helper" if helper else "reply")
         lock = self.app.gpu
         behind = lock.holder_job if lock.locked() else ""
@@ -623,7 +625,9 @@ class LlamaClient(Component):
     async def turn_chance(self, prompt):
         if not self.has_turns_lora:
             return None
-        data = await self.generate(prompt, 0.0, 1, helper=True, raw=True, turns=True, probs=TURN_PROBS)
+        data = await self.generate(
+            prompt, 0.0, 1, helper=True, raw=True, turns=True, probs=TURN_PROBS, timeout=TURN_TIMEOUT_SEC
+        )
         return speak_share(data, self.info.turn_tokens)
 
     async def _first_token(self, word):

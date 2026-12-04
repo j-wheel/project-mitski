@@ -62,6 +62,9 @@ command                     alias   what it does
 !novoice <server ...>       !nv     servers where she never hops into vc by herself (she still joins when asked)
 !yesvoice <server ...>      !yv     undo that
 !listnovoice                !lnv    the servers where she doesn't hop into vc by herself
+!nodelay <server ...>       !nd     servers where she answers as fast as she can: no delays, no typing, no slowing down
+!yesdelay <server ...>      !yd     undo that (also !slow)
+!listnodelay                !lnd    the servers where she answers as fast as she can
 !reminders                  !rem    list pending reminders (cancel <n>, clear)
 !routine [redo]             !rt     what she's doing now and her plan for the next 24 hours (redo: plan today again)
 !routine on|off|toggle              switch her routine on or off (saved to the config)

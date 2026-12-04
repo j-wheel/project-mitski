@@ -68,7 +68,7 @@ class MessageView(Component):
         if links is not None:
             tags += [t for t in (links.tag(u) for u in links.links(m.content)) if t]
         if not tags and not text and ANY_URL.search(m.content):
-            tags.append("[gif]" if re.search(r"giphy\.com|tenor\.com", m.content, re.I) else "[link]")
+            tags.append("[gif]" if re.search(r"giphy\.com|tenor\.com|klipy\.com", m.content, re.I) else "[link]")
         if not text and not tags and m.attachments:
             kind = (m.attachments[0].content_type or "").split("/")[0]
             tags.append({"audio": "[audio]", "video": "[video]"}.get(kind, "[file]"))
@@ -82,6 +82,12 @@ class MessageView(Component):
             return getattr(getattr(ch, "guild", None), "id", None)
         g = getattr(where, "guild", None)
         return getattr(g, "id", None)
+
+    def instant_in(self, guild_id):
+        return guild_id is not None and int(guild_id) in self.cfg.no_delay
+
+    def instant(self, channel):
+        return self.instant_in(getattr(getattr(channel, "guild", None), "id", None))
 
     def allowed_channel(self, channel):
         listed = channel.id in self.cfg.channels or getattr(channel, "parent_id", None) in self.cfg.channels
