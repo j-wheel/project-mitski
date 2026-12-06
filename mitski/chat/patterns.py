@@ -13,6 +13,13 @@ YT_URL = re.compile(
     re.I,
 )
 STICKER_TAG = re.compile(r"\[sticker:\s*([^\]\(]{1,40}?)\s*(?:\([^\]]*\))?\s*\]", re.I)
+REACTION_TAG = re.compile(r"\[\s*(?:reaction|reacts?|reacted|reacting)\b\s*(?:with\b|:)?\s*([^\]]{1,40}?)\s*\]", re.I)
+
+
+def is_tag(line):
+    return bool(STICKER_TAG.fullmatch(line) or REACTION_TAG.fullmatch(line))
+
+
 LOW_EFFORT = re.compile(
     r"^(?:lo+l+|lma+o+|lmfa+o+|ha(?:ha)+h?|he(?:he)+|xd+|ok(?:ay)?|kk?|ty(?:sm)?|thx|thanks?(?: u| you)?|np|gn|gm|"
     r"nice|bet|real|true|fr|same|yes|ya|yea|yeah|nah|<3|💀|😂|😭|🤣|❤️?|👍|🥰)[\s!.]*$",

@@ -45,7 +45,7 @@
   using it, never automatically. Its backups (`data/backups/`, the newest 5) are full copies of her memory and chat
   history: `!forgetme` and `MEMORY_RETENTION_DAYS` don't reach a backup made before, so delete old backups if that
   matters to you.
-- With `PREFERENCE_LOG` on, each time she throws a draft away and the redo passes, `data/preferences.jsonl` keeps
+- With `PREFERENCE_LOG` on, each time she throws a draft away and the redo passes, `data/styles/<style>/preferences.jsonl` keeps
   both drafts with the prompt she saw (persona, recent chat and notes), for the
   [preference pass](training.md). Nothing is kept when someone she knows is a minor or anyone in
   `MEMORY_OPTOUT` is in that chat. `!forgetme` doesn't reach this file, so delete it or turn the option off if

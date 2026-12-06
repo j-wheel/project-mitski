@@ -43,6 +43,97 @@ def test_the_template_points_nowhere_personal():
     assert ":/" not in text and "~" not in text.split("\n", 2)[2]
 
 
+SETUPS = (
+    'use: "qwen4"\n'
+    'llm_model: "models/old.gguf"\n'
+    'llm_lora: "out/lora.gguf"\n'
+    'embed_model: "models/embed.gguf"\n'
+    "qwen4:\n"
+    '  llm_model: "models/Qwen4/first.gguf"\n'
+    '  llm_lora: ""\n'
+)
+
+
+def test_a_setup_changes_only_what_it_lists(tmp_path, monkeypatch):
+    monkeypatch.setenv("MITSKI_HOME", str(tmp_path))
+    monkeypatch.delenv("MITSKI_SETUP", raising=False)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "paths.yaml").write_text(SETUPS, encoding="utf-8")
+    paths = Paths.discover()
+    assert paths.setup == "qwen4"
+    assert paths.get("llm_model") == tmp_path / "models" / "Qwen4" / "first.gguf"
+    assert paths.get("llm_lora") is None
+    assert paths.get("embed_model") == tmp_path / "models" / "embed.gguf"
+
+
+def test_mitski_setup_overrides_use_and_an_unknown_one_falls_back(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MITSKI_HOME", str(tmp_path))
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "paths.yaml").write_text(SETUPS, encoding="utf-8")
+    monkeypatch.setenv("MITSKI_SETUP", "default")
+    paths = Paths.discover()
+    assert paths.setup == "" and paths.get("llm_model") == tmp_path / "models" / "old.gguf"
+    monkeypatch.setenv("MITSKI_SETUP", "qwen9")
+    paths = Paths.discover()
+    assert paths.setup == "" and paths.get("llm_lora") == tmp_path / "out" / "lora.gguf"
+    err = capsys.readouterr().err
+    assert "no setup called 'qwen9'" in err and "unknown names" not in err
+
+
+def test_the_template_has_a_use_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("MITSKI_HOME", str(tmp_path))
+    monkeypatch.delenv("MITSKI_SETUP", raising=False)
+    paths = Paths.discover()
+    assert paths.setup == "" and 'use: ""' in render()
+
+
+STYLED = (
+    'style: "rene"\n'
+    'llm_lora: "out/{style}/lora.gguf"\n'
+    'lora_out: "out/{style}"\n'
+    "qwen4:\n"
+    '  llm_lora: "q4/{style}/lora.gguf"\n'
+    '  style: "red"\n'
+)
+
+
+def styled(tmp_path, monkeypatch, style=None, setup=None):
+    monkeypatch.setenv("MITSKI_HOME", str(tmp_path))
+    for name, value in (("MITSKI_STYLE", style), ("MITSKI_SETUP", setup)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    (tmp_path / "config").mkdir(exist_ok=True)
+    (tmp_path / "config" / "paths.yaml").write_text(STYLED, encoding="utf-8")
+    return Paths.discover()
+
+
+def test_a_style_gets_its_own_data_folder_and_lora_paths(tmp_path, monkeypatch, capsys):
+    paths = styled(tmp_path, monkeypatch)
+    assert paths.style == "rene"
+    assert paths.style_file("train.jsonl") == tmp_path / "data" / "styles" / "rene" / "train.jsonl"
+    assert paths.data_file("memory.db") == tmp_path / "data" / "memory.db"
+    assert paths.get("llm_lora") == tmp_path / "out" / "rene" / "lora.gguf"
+    assert paths.get("lora_out") == tmp_path / "out" / "rene"
+    assert "unknown names" not in capsys.readouterr().err
+
+
+def test_mitski_style_and_a_setup_can_pick_the_style(tmp_path, monkeypatch):
+    assert styled(tmp_path, monkeypatch, style="red").get("llm_lora") == tmp_path / "out" / "red" / "lora.gguf"
+    paths = styled(tmp_path, monkeypatch, setup="qwen4")
+    assert paths.style == "red" and paths.get("llm_lora") == tmp_path / "q4" / "red" / "lora.gguf"
+    assert styled(tmp_path, monkeypatch, style="../evil").style == ""
+
+
+def test_without_a_style_everything_stays_straight_in_data(tmp_path, monkeypatch):
+    monkeypatch.delenv("MITSKI_STYLE", raising=False)
+    paths = Paths(tmp_path)
+    assert paths.style == "" and paths.style_file("train.jsonl") == tmp_path / "data" / "train.jsonl"
+    assert paths.get("llm_lora") == tmp_path / "out_mitski2" / "mitski-lora-f16.gguf"
+    assert paths.get("lora_out") == tmp_path / "out_mitski2"
+
+
 def test_unknown_names_are_refused(tmp_path):
     try:
         Paths(tmp_path).get("nope")

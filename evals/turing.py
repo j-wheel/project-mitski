@@ -272,7 +272,7 @@ def main(argv=None):
         description="computational turing test: can a classifier tell her real messages from her model's?"
     )
     parser.add_argument("--live", metavar="URL", help="her llama-server, to write the replies")
-    parser.add_argument("--file", default=str(paths.data_file("val.jsonl")), help="chats with her real replies")
+    parser.add_argument("--file", default=str(paths.style_file("val.jsonl")), help="chats with her real replies")
     parser.add_argument("-n", type=int, default=300, help="at most this many chats")
     parser.add_argument("--raw", action="store_true", help="her model's text as it comes out, without how she types")
     parser.add_argument(

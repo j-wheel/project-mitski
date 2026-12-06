@@ -16,12 +16,13 @@ from mitski.chat.gate import FEATURES, render, structure
 from mitski.config import Settings
 from mitski.memory.embeddings import Embedder
 from mitski.paths import Paths
+from training.bases import style_line
 from training.turn_data import OUT_FILE as POINTS_FILE
 from training.turn_metrics import best_threshold, scores
 
 PATHS = Paths.discover()
-OUT = PATHS.data_file("turn_gate.json")
-CACHE = PATHS.data_file("turn_gate_vectors.npz")
+OUT = PATHS.style_file("turn_gate.json")
+CACHE = PATHS.style_file("turn_gate_vectors.npz")
 VAL_SHARE = 0.15
 EPOCHS = 400
 LR = 0.05
@@ -136,6 +137,7 @@ def main(argv=None):
     parser.add_argument("--limit", type=int, default=0, help="only use this many decisions (a quick try)")
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
+    print(style_line(PATHS))
     if not os.path.exists(args.points):
         sys.exit(f"no {args.points}, run python -m training.turn_data first")
     with open(args.points, encoding="utf-8") as f:

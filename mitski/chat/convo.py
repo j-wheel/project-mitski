@@ -1,6 +1,7 @@
 import random
 import re
 
+from mitski.chat.patterns import is_tag
 from mitski.core.texts import say, wording
 
 BUSY_GAP = 4
@@ -144,11 +145,11 @@ def add_ping(lines, user_id, at_end=False):
     lines = list(lines)
     if any(tag in ln for ln in lines):
         return lines
-    i = next((i for i, ln in enumerate(lines) if not ln.startswith("[sticker:")), None)
+    i = next((i for i, ln in enumerate(lines) if not is_tag(ln)), None)
     if i is None:
         return lines
     if at_end:
-        j = max(k for k, ln in enumerate(lines) if not ln.startswith("[sticker:"))
+        j = max(k for k, ln in enumerate(lines) if not is_tag(ln))
         lines[j] = lines[j] + " " + tag
     else:
         lines[i] = tag + " " + lines[i]

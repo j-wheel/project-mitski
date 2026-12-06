@@ -80,7 +80,17 @@ class HelperModel:
             prompt, temperature=0.2, n_predict=max_tokens, json_schema=schema, helper=True, raw=True
         )
         if stopped_at_limit(data, max_tokens) and schema is not None:
-            log.info("a helper answer ran out of room at %d tokens, asking again with twice that", max_tokens)
+            wrote = data.get("content", "") if isinstance(data, dict) else str(data or "")
+            log.info(
+                "a helper answer ran out of room at %d tokens, asking again with twice that. it wrote: %r%s",
+                max_tokens,
+                wrote[:120],
+                " (that's thinking, not the answer: the model's template didn't turn thinking off)"
+                if "<think>" in prompt[-40:] or "<think" in wrote[:20] or "</think>" in wrote
+                else " (mostly spaces and newlines: the model pads its json)"
+                if wrote and len(wrote.strip()) < len(wrote) / 2
+                else "",
+            )
             Metrics.event("helper out of room")
             data = await self.app.llm.generate(
                 prompt, temperature=0.2, n_predict=max_tokens * 2, json_schema=schema, helper=True, raw=True

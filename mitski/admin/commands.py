@@ -117,9 +117,14 @@ def uptime(seconds):
 
 
 class AdminCommands(Component):
+    def in_charge(self, author):
+        if self.app.owner.is_owner(author):
+            return True
+        return bool(self.cfg.MITSKI_SELF_COMMANDS) and self.me is not None and author.id == self.me.id
+
     def can_use(self, msg):
         where = self.cfg.COMMAND_CHANNEL
-        return self.app.owner.is_owner(msg.author) and (not where or msg.channel.id == where)
+        return self.in_charge(msg.author) and (not where or msg.channel.id == where)
 
     def is_amod(self, msg):
         author, amod = msg.author, self.cfg.amod
@@ -159,7 +164,7 @@ class AdminCommands(Component):
         if call is None:
             return False
         call.channel = msg.channel
-        owner = self.app.owner.is_owner(msg.author)
+        owner = self.in_charge(msg.author)
         if self.can_use(msg) or (owner and call.name in MUTE_COMMANDS):
             await self._run(call, msg.channel)
         elif not owner and call.name in AMOD and self.is_amod(msg):

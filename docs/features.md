@@ -229,7 +229,10 @@ How all of this works is in [Her memory](memory.md).
   stuck in her head, now and then something about her day or the game she's on), never one of her last 10. One that glues two
   things together ("x + y rn"), has a clock time, reuses a phrase from her last 12 or names someone she knows is
   thrown out and she tries another idea, up to 3 times, then keeps the old one and tries again in 10 minutes.
-- Uses the server's emojis and stickers, reacts to messages, sends gifs (giphy)
+- Uses the server's emojis and stickers, reacts to messages, sends gifs (giphy). When her reply has a reaction written
+  into it (`[reaction: 😂]`, `[reacts with :kek:]`), she really reacts with it on the message she's answering
+  instead of sending the text, and when she can't (`REACTIONS` off, the hourly limit, nothing to react to) it's left
+  out
 - Has favourite gifs on her account like anyone, the star in discord's gif picker (`GIF_FAVORITES`):
   - Saving. When someone posts a gif and she laughs at it in her reply, or reacts with a laugh or love emoji,
     she sometimes saves it (`GIF_SAVE_CHANCE`). She saves at most `GIF_SAVES_PER_DAY` a day, and stops at
@@ -317,16 +320,16 @@ How all of this works is in [Her memory](memory.md).
   `data/pending.json`, and she picks them back up when she starts again (`!stats` says how many). `!shutdown` turns
   her off the gentle way: she finishes the replies she's writing first, then saves and goes offline
 - Practises while she rests and has nothing else to do (`PRACTICE`). She takes one of her old chats from
-  `data/train.jsonl` and writes a few replies to it (`PRACTICE_REPLIES`) with her real settings, at a priority
+  `data/styles/<style>/train.jsonl` and writes a few replies to it (`PRACTICE_REPLIES`) with her real settings, at a priority
   that always lets real replies go first. A yes/no checklist then scores how human each one reads, the way
   [HAL](https://arxiv.org/abs/2601.02813) scores human-likeness. Does it react like a friend, show a feeling,
   have her own take? Does it sound like an assistant, over-explain, read like tidy full sentences, open with a
   stiff "I think..."? Her real reply from that chat is scored the same way. When it clearly beats her worst
-  practice one, the two become a pair in `data/preferences.jsonl`, the real one as the reply to prefer
+  practice one, the two become a pair in `data/styles/<style>/preferences.jsonl`, the real one as the reply to prefer
   (self-play, like [SPIN](https://arxiv.org/abs/2401.01335)). The [preference pass](training.md#the-preference-pass) then
   pulls her lora toward how she really talks: her CAPS, "!!" and stretched words, fewer "I think..." openers. At
   most `PRACTICE_PER_DAY` chats a day, never the same one twice until she's been through them all.
-  `data/val.jsonl` is never used, so the Turing test stays fair. The texts are in `prompts/practice.yaml`, and
+  `data/styles/<style>/val.jsonl` is never used, so the Turing test stays fair. The texts are in `prompts/practice.yaml`, and
   `!stats` shows how many pairs she's kept. `!practice` runs it now, with chat paused like `!maintenance`
 - Never has her input cut somewhere random: replies that hit `MAX_TOKENS` lose only their unfinished end, a helper
   answer that runs out of room is asked again with twice the room, and a prompt too big for the model's context (read

@@ -11,10 +11,11 @@ import yaml
 
 from mitski.chat.gate import LINES, THEM, YOU, names_her
 from mitski.paths import Paths
+from training.bases import style_line
 
 PATHS = Paths.discover()
-IN_FILE = str(PATHS.data_file("messages.jsonl"))
-OUT_FILE = str(PATHS.data_file("turn_points.jsonl"))
+IN_FILE = str(PATHS.style_file("messages.jsonl"))
+OUT_FILE = str(PATHS.style_file("turn_points.jsonl"))
 TEST_SHARE = 0.15
 
 
@@ -76,6 +77,7 @@ def main(argv=None):
         "named or talked about can be told apart (NAME_TRIGGERS are always used)",
     )
     args = parser.parse_args(argv)
+    print(style_line(PATHS))
     if not os.path.exists(args.input):
         sys.exit(f"no {args.input}, scrape her messages first (training/message_scraper.py)")
     with open(args.input, encoding="utf-8") as f:

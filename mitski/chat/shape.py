@@ -1,6 +1,6 @@
 import random
 
-from mitski.chat.patterns import STICKER_TAG
+from mitski.chat.patterns import is_tag
 
 QUICK = "quick"
 BLOCK = "block"
@@ -19,7 +19,7 @@ def bubbles(lines, limit=QUICK_MAX):
         pairs = [
             (len(out[i]) + len(out[i + 1]), i)
             for i in range(len(out) - 1)
-            if not STICKER_TAG.fullmatch(out[i]) and not STICKER_TAG.fullmatch(out[i + 1])
+            if not is_tag(out[i]) and not is_tag(out[i + 1])
         ]
         if not pairs:
             break
@@ -66,7 +66,7 @@ def threaded(groups, rng):
 def pick(answers, *, serious=False, crowded=False, can_thread=False, longer=False, rng=None):
     rng = rng or random
     lines = [ln for answer in answers for ln in answer]
-    if len(lines) < 2 or any(STICKER_TAG.fullmatch(ln) for ln in lines):
+    if len(lines) < 2 or any(is_tag(ln) for ln in lines):
         return QUICK
     chars = sum(map(len, lines))
     if len(answers) >= 2:

@@ -5,7 +5,7 @@ import time
 import discord
 
 from mitski.chat import convo, guard, shape, typos
-from mitski.chat.patterns import NO_PINGS, PING_TAG, STICKER_TAG
+from mitski.chat.patterns import NO_PINGS, PING_TAG, REACTION_TAG, STICKER_TAG, is_tag
 from mitski.core import logs
 from mitski.core.component import Component
 from mitski.core.metrics import Metrics
@@ -65,6 +65,7 @@ class Sender(Component):
         longer=False,
         owned=None,
         job=None,
+        react_to=None,
     ):
         styled = self.styled(lines, parts, serious, layout, longer)
         recent = [uid for _, uid in list(self.state.chan_log.get(channel.id, ()))[-30:]]
@@ -109,7 +110,7 @@ class Sender(Component):
             lines = convo.add_ping(lines, ping.id, ping_end)
             out.allowed.add(ping.id)
             out.ping_done = True
-        text_lines = [i for i, ln in enumerate(lines) if not STICKER_TAG.fullmatch(ln)]
+        text_lines = [i for i, ln in enumerate(lines) if not is_tag(ln)]
         last_text = text_lines[-1] if text_lines else -1
         for i, line in enumerate(lines):
             if self.messages.muted(channel):
@@ -117,6 +118,10 @@ class Sender(Component):
             tag = STICKER_TAG.fullmatch(line)
             if tag:
                 await self._sticker(out, tag.group(1))
+                continue
+            reaction = REACTION_TAG.fullmatch(line)
+            if reaction:
+                await self._reaction(out, react_to or reply_to, reaction.group(1))
                 continue
             out.own_target = kept_targets[i] if i < len(kept_targets) else None
             line = self.app.emojis.fix(line, out.guild)
@@ -195,6 +200,14 @@ class Sender(Component):
             out.sent.append(await out.channel.send(stickers=[sticker], allowed_mentions=NO_PINGS))
         except discord.HTTPException as e:
             log.warning("sticker failed: %s", e)
+
+    async def _reaction(self, out, msg, text):
+        if msg is None or (self.me and msg.author.id == self.me.id):
+            return
+        if not self.messages.instant(out.channel):
+            await asyncio.sleep(random.uniform(0.4, 1.2))
+        if not self.messages.muted(out.channel):
+            await self.app.reactions.written(msg, text)
 
     async def _type(self, out, line, already_typed, longest=None):
         if self.messages.instant(out.channel):

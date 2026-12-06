@@ -2,6 +2,7 @@ import asyncio
 from types import SimpleNamespace as NS
 
 import aiohttp
+import pytest
 from aiohttp import web
 
 from mitski.core.metrics import Metrics
@@ -95,13 +96,61 @@ def test_an_openai_style_server_gets_chat_messages_and_its_answer_reads_like_lla
     assert client.cache_stats == {"calls": 2, "prompt": 40, "cached": 200}
 
 
-def test_llama_server_with_auto_learns_the_models_own_template(make_cfg):
+@pytest.mark.parametrize("name", ["auto", "AUTO"])
+def test_llama_server_with_auto_learns_the_models_own_template(make_cfg, name):
     async def props(request):
         return web.json_response({"total_slots": 1, "bos_token": "<|begin_of_text|>"})
 
     async def apply_template(request):
         body = await request.json()
         return web.json_response({"prompt": llama3(body["messages"])})
+
+    async def adapters(request):
+        return web.json_response([])
+
+    async def go():
+        runner, url = await serving(
+            [("GET", "/props", props), ("POST", "/apply-template", apply_template), ("GET", "/lora-adapters", adapters)]
+        )
+        client = LlamaClient(App(make_cfg(LLM_URL=url, PROMPT_FORMAT=name)))
+        client.app.http = aiohttp.ClientSession()
+        try:
+            await client.probe()
+            return client
+        finally:
+            await client.app.http.close()
+            await runner.cleanup()
+
+    client = asyncio.run(go())
+    assert isinstance(client.fmt, Template) and client.fmt.placement == "end"
+    assert client.fmt_inline.placement == "inline"
+    prompt = client.prompt(TURNS, "you are her", "notes here")
+    assert prompt.startswith("<|start_header_id|>system<|end_header_id|>\n\nCutting Knowledge Date")
+    assert prompt.endswith("anna: whats up<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n")
+
+
+def deepseek(msgs, kwargs):
+    out = "<｜begin▁of▁sentence｜>"
+    for m in msgs:
+        if m["role"] == "system":
+            out += m["content"]
+        elif m["role"] == "user":
+            out += "<｜User｜>" + m["content"]
+        else:
+            out += "<｜Assistant｜></think>" + m["content"] + "<｜end▁of▁sentence｜>"
+    return out + "<｜Assistant｜>" + ("<think>" if kwargs.get("thinking") else "</think>")
+
+
+def test_a_template_that_switches_thinking_with_its_own_name_still_gets_it_off(make_cfg):
+    seen = []
+
+    async def props(request):
+        return web.json_response({"total_slots": 1, "bos_token": "<｜begin▁of▁sentence｜>"})
+
+    async def apply_template(request):
+        body = await request.json()
+        seen.append(body["chat_template_kwargs"])
+        return web.json_response({"prompt": deepseek(body["messages"], body["chat_template_kwargs"])})
 
     async def adapters(request):
         return web.json_response([])
@@ -120,11 +169,11 @@ def test_llama_server_with_auto_learns_the_models_own_template(make_cfg):
             await runner.cleanup()
 
     client = asyncio.run(go())
-    assert isinstance(client.fmt, Template) and client.fmt.placement == "end"
-    assert client.fmt_inline.placement == "inline"
-    prompt = client.prompt(TURNS, "you are her", "notes here")
-    assert prompt.startswith("<|start_header_id|>system<|end_header_id|>\n\nCutting Knowledge Date")
-    assert prompt.endswith("anna: whats up<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n")
+    assert isinstance(client.fmt, Template) and client.fmt.can_think
+    assert client.fmt.instruct("SYS", "is this ok?").endswith("<｜Assistant｜></think>")
+    assert client.fmt.instruct("SYS", "is this ok?", think=True).endswith("<｜Assistant｜><think>")
+    assert {"enable_thinking": False, "thinking": False} in seen
+    assert client.vision_extra()["chat_template_kwargs"] == {"enable_thinking": False, "thinking": False}
 
 
 def test_auto_falls_back_to_qwen_when_the_server_cant_show_its_template(make_cfg):
@@ -149,6 +198,28 @@ def test_auto_falls_back_to_qwen_when_the_server_cant_show_its_template(make_cfg
 
     client = asyncio.run(go())
     assert client.fmt.name == "qwen" and not isinstance(client.fmt, Template)
+
+
+QWEN4_TEMPLATE = "{{- '<|im_start|>system\\n' + 'Reasoning effort is set to ' + effort + '.' -}}"
+QWEN3_TEMPLATE = "{%- for message in messages %}<|im_start|>{{ message.role }}{% endfor %}"
+
+
+@pytest.mark.parametrize(
+    ("setting", "template", "warns"),
+    [
+        ("qwen4", QWEN4_TEMPLATE, False),
+        ("qwen", QWEN4_TEMPLATE, True),
+        ("qwen4", QWEN3_TEMPLATE, True),
+        ("qwen3.8", QWEN3_TEMPLATE, False),
+        ("v7", "[INST]", False),
+        ("v7", QWEN4_TEMPLATE, True),
+    ],
+)
+def test_a_format_that_doesnt_fit_the_loaded_model_is_pointed_out(make_cfg, caplog, setting, template, warns):
+    client = LlamaClient(App(make_cfg(PROMPT_FORMAT=setting)))
+    assert client.fmt.name == {"qwen3.8": "qwen"}.get(setting, setting)
+    client._check_template(template)
+    assert ("looks like it uses" in caplog.text) == warns
 
 
 def test_an_answer_that_ran_out_of_room_says_so():

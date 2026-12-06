@@ -208,7 +208,7 @@ def report(m, config, out=sys.stdout):
 def main(argv=None):
     paths = Paths.discover(create=False)
     parser = argparse.ArgumentParser(description="measure how she really types and times her messages")
-    parser.add_argument("file", nargs="?", default=str(paths.data_file("messages.jsonl")))
+    parser.add_argument("file", nargs="?", default=str(paths.style_file("messages.jsonl")))
     parser.add_argument("--json", dest="json_out", help="also write the numbers to this file")
     args = parser.parse_args(argv)
     if not Path(args.file).exists():

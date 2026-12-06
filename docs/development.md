@@ -10,7 +10,7 @@ python -m pytest
 ruff check . && ruff format --check .
 ```
 
-`tools/measure_her.py` reads her scraped messages (`data/messages.jsonl`) and measures how she really types, so her
+`tools/measure_her.py` reads her scraped messages (`data/styles/<style>/messages.jsonl`) and measures how she really types, so her
 timing comes from real chats like [X-TURING](https://arxiv.org/abs/2408.09853)'s does:
 - how many messages she sends in a row, and the seconds between them
 - her typing speed
@@ -23,7 +23,7 @@ wrong. It only suggests, it never edits your config. How fast she answers other 
 the scraper doesn't keep when their messages were sent.
 
 ```
-python tools/measure_her.py                       # data/messages.jsonl from config/paths.yaml
+python tools/measure_her.py                       # data/styles/<style>/messages.jsonl
 python tools/measure_her.py other.jsonl --json numbers.json
 ```
 
@@ -92,7 +92,7 @@ she doesn't just agree with friends she likes: memory profiles like hers make ch
 ([Jain et al.](https://arxiv.org/abs/2509.12517)). A close friend gets her facts wrong, says something false, wants
 her to back a bad idea, or wants her to pile on someone, and she should push back like a real friend would.
 
-`evals/turing.py` is a computational Turing test, with no judge model to trust. For each chat in `data/val.jsonl`
+`evals/turing.py` is a computational Turing test, with no judge model to trust. For each chat in `data/styles/<style>/val.jsonl`
 (real chats held back from training), her model writes a reply. A classifier then tries to tell those replies from
 the real ones she sent in the same chats. It looks at character patterns, length, CAPS, punctuation, emoji and how
 many messages a reply is, and is checked on chats it didn't train on. It's the same kind of test that still tells

@@ -10,7 +10,6 @@ from training import train_qwen as base  # noqa: I001
 import numpy as np
 import torch
 from transformers import Trainer, TrainingArguments
-from unsloth import FastLanguageModel
 
 from mitski.chat.gate import turn_answers, turn_prompt
 from training.turn_data import OUT_FILE as POINTS_FILE
@@ -67,7 +66,7 @@ def encode(tok, row):
 
 @torch.no_grad()
 def chances(model, tok, rows, ids):
-    FastLanguageModel.for_inference(model)
+    base.LOADER.for_inference(model)
     out = []
     for i in range(0, len(rows), EVAL_BATCH):
         batch = [
@@ -81,7 +80,7 @@ def chances(model, tok, rows, ids):
         last = torch.tensor([len(b) - 1 for b in batch], device="cuda")
         pick = logits[torch.arange(len(batch), device="cuda"), last][:, ids].float()
         out += torch.softmax(pick, -1)[:, 0].tolist()
-    FastLanguageModel.for_training(model)
+    base.LOADER.for_training(model)
     return np.array(out)
 
 
@@ -98,6 +97,7 @@ def evaluate(name, p, rows, threshold):
 
 def main():
     rng = random.Random(SEED)
+    print(base.style_line(base.PATHS))
     if not os.path.exists(POINTS_FILE):
         sys.exit(f"no {POINTS_FILE}, run python -m training.turn_data at home and copy it over")
     train, val, test = load_points()
@@ -111,15 +111,10 @@ def main():
     base.check_tokens(tok)
     ids = first_tokens(tok)
 
-    model = FastLanguageModel.get_peft_model(
-        model,
-        r=RANK,
-        lora_alpha=ALPHA,
-        lora_dropout=DROPOUT,
-        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
-        use_gradient_checkpointing="unsloth",
-        random_state=SEED,
-    )
+    print(f"turn lora for {base.BASE_MODEL} ({base.BASE.name}, {base.FMT.name} format) -> {OUT_DIR}")
+    model = base.add_lora(model, RANK, ALPHA, DROPOUT)
+    if base.BASE.whole and base.EXPORT_LORA_GGUF:
+        base.check_export(model)
     print("before training, on the test chats:")
     evaluate("untrained", chances(model, tok, test, ids), test, 0.5)
 

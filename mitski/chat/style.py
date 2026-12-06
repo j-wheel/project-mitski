@@ -1,6 +1,8 @@
 import random
 import re
 
+from mitski.chat.patterns import is_tag
+
 PHRASES = [
     (r"i (?:do not|don'?t) know", ["idk"], 1.0),
     (r"oh my (?:god|gosh|goodness)", ["omg"], 1.0),
@@ -86,7 +88,7 @@ STRETCH = {
 }
 FLAIR = [" ~", " >.<", " :3", " hehe", " ><"]
 PROTECT = re.compile(
-    r"https?://\S+|<a?:\w+:\d+>|<[@#][!&]?\d+>|(?<![\w:]):\w{2,32}:(?![\w:])|@[\w.]+|\[sticker:[^\]]*\]|`[^`]*`"
+    r"https?://\S+|<a?:\w+:\d+>|<[@#][!&]?\d+>|(?<![\w:]):\w{2,32}:(?![\w:])|@[\w.]+|\[(?:sticker|reaction):[^\]]*\]|`[^`]*`"
 )
 ENDS_CUTE = re.compile(r"(?:[~<>:;]\S{0,3}|<3|\b(?:lol|lmao|hehe|xd)\w*|[\U0001F000-\U0001FAFF☀-➿])\s*$", re.I)
 
@@ -119,7 +121,7 @@ class Style:
         drop_commas = rng.random() < 0.7 * self.slang
         out = []
         for line in lines:
-            if line.startswith("[sticker:"):
+            if is_tag(line):
                 out.append(line)
                 continue
             for piece in self._split(line, rng):
@@ -149,7 +151,7 @@ class Style:
         for part in parts:
             styled = []
             for line in part:
-                if line.startswith("[sticker:"):
+                if is_tag(line):
                     continue
                 piece = self._style(line, rng, picks, drop_apostrophes)
                 if drop_commas:

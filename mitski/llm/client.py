@@ -45,6 +45,10 @@ def tokens_guess(text):
     return int(len(text or "") / CHARS_PER_TOKEN) + 1
 
 
+def thinking_switch(on):
+    return {"enable_thinking": bool(on), "thinking": bool(on)}
+
+
 def stopped_at_limit(data, n=None):
     if not isinstance(data, dict):
         return False
@@ -683,7 +687,7 @@ class LlamaClient(Component):
         )
 
     async def _apply_template(self, messages, think=False):
-        body = {"messages": messages, "chat_template_kwargs": {"enable_thinking": bool(think)}}
+        body = {"messages": messages, "chat_template_kwargs": thinking_switch(think)}
         async with self.app.http.post(
             f"{self.url}/apply-template", json=body, timeout=aiohttp.ClientTimeout(total=10)
         ) as r:
@@ -788,14 +792,16 @@ class LlamaClient(Component):
         extra = {"lora": [{"id": i, "scale": 0.0} for i in every]} if every else {}
         if self.info.slots >= 2:
             extra["id_slot"] = self.slot_for(helper=True)
-        if self.qwen:
-            extra["chat_template_kwargs"] = {"enable_thinking": False}
+        if self.qwen or self.fmt.can_think:
+            extra["chat_template_kwargs"] = thinking_switch(False)
         return extra
 
     def _check_template(self, text):
         if not text or prompt_format.wants_auto(self.cfg):
             return
-        if "<|im_start|>" in text:
+        if "Reasoning effort is set to" in text:
+            found = "qwen4"
+        elif "<|im_start|>" in text:
             found = "qwen"
         elif "[SYSTEM_PROMPT]" in text:
             found = "v7"
@@ -803,7 +809,7 @@ class LlamaClient(Component):
             found = "v3"
         else:
             return
-        if (found == "qwen") != self.qwen:
+        if found != self.fmt.name and (found in prompt_format.CHATML or self.qwen):
             log.warning(
                 "the model on %s looks like it uses the %s format but PROMPT_FORMAT is %r, set PROMPT_FORMAT: %r "
                 "in %s if you switched models",

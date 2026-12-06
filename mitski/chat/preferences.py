@@ -12,7 +12,7 @@ MIN_CHARS = 2
 class Preferences(Component):
     def __init__(self, app):
         super().__init__(app)
-        self.path = app.cfg.paths.data_file("preferences.jsonl")
+        self.path = app.cfg.paths.style_file("preferences.jsonl")
         self.count = 0
 
     @property

@@ -138,6 +138,23 @@ class Reactions(Component):
             self.app.favorites.maybe_save(msg, f"reacted {emoji}")
         return emoji
 
+    async def written(self, msg, text):
+        if not self.cfg.REACTIONS or not self.allowed(msg.channel.id):
+            return None
+        emoji = self.parse(text, msg.guild)
+        if emoji is None:
+            log.info("she wrote a reaction (%s) that isn't an emoji she can use, left it out", text)
+            return None
+        if self.app.policy.breaks(str(getattr(emoji, "name", emoji)), msg.channel, self.app.ages.is_minor(msg.author)):
+            return None
+        try:
+            await msg.add_reaction(emoji)
+        except discord.HTTPException as e:
+            log.warning("her reaction %s failed: %s", emoji, e)
+            return None
+        self.state.react_times[msg.channel.id].append(time.monotonic())
+        return emoji
+
     async def ambient(self, msg):
         if not self.messages.instant(msg.channel):
             await asyncio.sleep(random.uniform(3, 30))

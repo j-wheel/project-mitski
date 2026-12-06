@@ -52,6 +52,29 @@ Some things only llama-server can do, so with `LLM_API: openai` they're off: her
 need per-request lora scales), separate cache slots per chat, sending the start of her prompt ahead for the prompt
 cache, and thinking before memory notes. Everything else works the same.
 
+### Qwen4 35B-A3B
+
+Qwen4-35B-A3B is a mixture of experts: 35B weights, 3B used per token, plus an 11.5 GB n-gram embedding (the
+"engram") that only needs RAM. It needs a llama.cpp build from #33626 or later. Set `PROMPT_FORMAT: qwen4`: Qwen4's
+own chat format with thinking off, the same one a Qwen4 lora is trained with (see
+[Training her lora](training.md#qwen4-loras)).
+
+On a 24 GB card with 32 GB+ of RAM, `UD-IQ4_XS` (32 GB) fits with the engram and a few layers of experts in RAM.
+`UD-Q4_K_XL` (36 GB) writes a little better but needs about 12 layers of experts in RAM, which makes long prompts
+slower:
+
+```
+hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-IQ4_XS/*" "mmproj-BF16.gguf" --local-dir models/Qwen4
+llama-server -m models/Qwen4/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --mmproj models/Qwen4/mmproj-BF16.gguf -ot per_layer_token_embd=CPU --load-mode mmap --lazy-mode on --n-cpu-moe 4 --spec-type draft-mtp --spec-draft-n-max 2 -ngl 99 -np 3 -c 36864 -fa on -ctk q8_0 -ctv q8_0 --jinja --host 127.0.0.1 --port 5111
+```
+
+`-ot per_layer_token_embd=CPU` keeps the engram in RAM, and `--n-cpu-moe N` moves the experts of N layers there too:
+raise it if VRAM runs out, lower it while there's room. The model has its own MTP head, so `--spec-type draft-mtp`
+drafts tokens with no second model. Qwen's own sampling for chat without thinking is `TEMPERATURE: 0.7`,
+`TOP_P: 0.8`, `TOP_K: 20`, `MIN_P: 0` and `PRESENCE_PENALTY: 1.5`.
+
+The Qwen3 embedding model and reranker below don't change: they're separate servers.
+
 Her other models each have their own server, so any of them can be swapped or moved to another machine:
 
 - `NOTES_URL` and `NOTES_MODEL`, the helper model for memory notes, planning and searching (empty = her model)
@@ -119,3 +142,23 @@ folders, llama-server and its model, mmproj, lora and embedding files, the Appli
 [Talking in vc](voice.md), and the lora output and llama.cpp checkout for training. Relative paths are from the
 project folder and `~` is your home folder. The bot, `tools/voice_server.py` and the training scripts all read it,
 and launch scripts can too: `python mitski/paths.py llm_model` prints that path.
+
+To keep two models side by side, add a setup at the bottom of `paths.yaml`: a named block that only lists what it
+changes. `use:` picks one (empty = just the names at the top), and `MITSKI_SETUP=<name>` overrides it for one
+launch. `python mitski/paths.py use` prints the setup in use.
+
+```yaml
+use: "qwen4"
+qwen4:
+  llama_server: "C:/llama-qwen4/llama-server.exe"
+  llm_model: "models/Qwen4/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+  llm_mmproj: "models/Qwen4/mmproj-BF16.gguf"
+  llm_lora: ""
+  llm_turns_lora: ""
+```
+
+Switching models also means switching `PROMPT_FORMAT` in `mitski.yaml` (`qwen4` or `qwen3.8`).
+
+`style:` picks whose messages her lora was trained on when there's more than one: `{style}` in a path becomes that
+name (`llm_lora: "out_qwen4/{style}/mitski-lora-f16.gguf"`), and her training data, preference pairs and turn gate
+come from `data/styles/<style>/`. See [Styles](training.md#styles).

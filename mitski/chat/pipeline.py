@@ -1126,6 +1126,7 @@ class ReplyPipeline(Component):
             longer=reply.long,
             owned=reply.owned,
             job=reply.job,
+            react_to=reply.addr or reply.anchor,
         )
         if not reply.sent or reply.delivery is None:
             return reply.stop("not sent")

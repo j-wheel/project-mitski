@@ -5,6 +5,7 @@ import math
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 
@@ -22,21 +23,30 @@ if not torch.cuda.is_available():
         "(use cu126 instead if nvidia-smi shows a CUDA Version below 13.0)"
     )
 
-from unsloth import FastLanguageModel  # noqa: I001
+from unsloth import FastLanguageModel, FastModel  # noqa: I001
 from transformers import EarlyStoppingCallback, Trainer, TrainingArguments
 
 from mitski.llm.prompt_format import Format
 from mitski.paths import Paths
+from training.bases import choose, style_line
 from training.examples import LEAK_MARKERS, encode_row
 from training.prefs import PairCollate, accuracy, batch_loss, encode_pair, load_pairs, split
 
 PATHS = Paths.discover()
 
-BASE_MODEL = "0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored"
-LORA_CONFIG_FALLBACK = "Qwen/Qwen3.8-27B"
-TRAIN_FILE = str(PATHS.data_file("train.jsonl"))
-VAL_FILE = str(PATHS.data_file("val.jsonl"))
-PERSONA_FILE = str(PATHS.data_file("persona.yaml"))
+BASE = choose(str(PATHS.config))
+BASE_MODEL = BASE.repo
+LORA_CONFIG_FALLBACK = BASE.config_repo
+LOADER = FastModel if BASE.whole else FastLanguageModel
+TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+WHOLE_TARGETS = (
+    r".*language_model\.layers\.\d+\."
+    r"(?:self_attn\.(?:q_proj|k_proj|v_proj|o_proj)|linear_attn\.(?:in_proj_qkv|in_proj_z|out_proj))"
+)
+FROZEN_PARTS = (".experts.", "hyper_connection", "visual", "ngram", "indexer", "lm_head", "embed_tokens")
+TRAIN_FILE = str(PATHS.style_file("train.jsonl"))
+VAL_FILE = str(PATHS.style_file("val.jsonl"))
+PERSONA_FILE = str(PATHS.style_file("persona.yaml"))
 OUT_DIR = str(PATHS.get("lora_out"))
 EXPORT_ONLY = False
 MAX_SEQ_LEN = 2048
@@ -57,7 +67,7 @@ OFFLOAD = "auto"
 LLAMA_CPP = str(PATHS.get("llama_cpp_repo") or "")
 SEED = 3407
 PREF_STAGE = "auto"
-PREF_FILE = str(PATHS.data_file("preferences.jsonl"))
+PREF_FILE = str(PATHS.style_file("preferences.jsonl"))
 PREF_MIN_PAIRS = 150
 PREF_SOURCES = ("her", "practice")
 PREF_KINDS = None
@@ -68,8 +78,9 @@ PREF_BETA = 2.0
 PREF_GAMMA = 1.0
 PREF_NLL = 0.2
 PREF_VAL_SHARE = 0.1
+PREF_MAX_SEQ_LEN = 4096
 
-FMT = Format("qwen")
+FMT = Format(BASE.fmt)
 
 
 def vram_gb():
@@ -80,14 +91,9 @@ def pick_precision():
     if PRECISION in ("bf16", "4bit"):
         return PRECISION
     gb = vram_gb()
-    if gb >= 60:
+    if gb >= BASE.bf16_gb:
         return "bf16"
-    print(
-        f"\n{gb:.0f}GB of vram: not enough for a bf16 lora of a 27B (~56GB), training in 4-bit instead.\n"
-        f"qwen3.8 loses more quality from 4-bit training than most models. it's fine for a style tune, but an\n"
-        f'80GB cloud gpu with PRECISION = "bf16" gives a better result. if this runs out of memory, lower\n'
-        f"LORA_RANK to 16 (prep_data's MAX_CHARS to 3000 for shorter examples).\n"
-    )
+    print(f"\n{gb:.0f}GB of vram: {BASE.low_vram}\n")
     return "4bit"
 
 
@@ -95,8 +101,51 @@ def check_tokens(tok):
     for tag in ("<|im_start|>", "<|im_end|>", "<think>", "</think>"):
         ids = tok.encode(tag, add_special_tokens=False)
         print(f"{tag} -> {ids}" + ("" if len(ids) == 1 else "  <-- WARNING: not a single token"))
-        if len(ids) != 1 and "im_" in tag:
+        if len(ids) != 1 and ("im_" in tag or FMT.name == "qwen4"):
             sys.exit("the tokenizer doesn't know qwen's chat tokens, is BASE_MODEL right?")
+
+
+def add_lora(model, rank, alpha, dropout):
+    common = dict(
+        r=rank,
+        lora_alpha=alpha,
+        lora_dropout=dropout,
+        use_gradient_checkpointing="unsloth",
+        random_state=SEED,
+    )
+    if BASE.whole:
+        model = FastModel.get_peft_model(model, target_modules=WHOLE_TARGETS, bias="none", **common)
+    else:
+        model = FastLanguageModel.get_peft_model(model, target_modules=TARGETS, **common)
+    check_trainable(model)
+    return model
+
+
+def check_trainable(model):
+    trainable = [(n, p.numel()) for n, p in model.named_parameters() if p.requires_grad]
+    wrong = [n for n, _ in trainable if any(part in n for part in FROZEN_PARTS)]
+    print(f"lora: {sum(c for _, c in trainable):,} trainable parameters in {len(trainable)} tensors")
+    if wrong:
+        sys.exit(
+            f"the lora reaches {len(wrong)} tensors that have to stay frozen (llama-server can't use a lora there, "
+            f"or it'd be huge), stopping before training: " + ", ".join(wrong[:4])
+        )
+    if not trainable:
+        sys.exit("the lora matched nothing to train, check TARGETS / WHOLE_TARGETS")
+
+
+def check_export(model):
+    probe = os.path.join(OUT_DIR, "export-check")
+    model.save_pretrained(probe)
+    made = export_lora_gguf(probe, "export-check.gguf")
+    shutil.rmtree(probe, ignore_errors=True)
+    if made is None:
+        sys.exit(
+            "an untrained copy of this lora couldn't be converted for llama-server (see above), so training stopped "
+            "before spending gpu time on a lora you couldn't run. set EXPORT_LORA_GGUF = False to train anyway"
+        )
+    os.remove(made)
+    print("the lora converts for llama-server, training\n")
 
 
 def load_rows(tok, path):
@@ -210,10 +259,14 @@ def preference_pairs():
 
 
 def preference_stage(model, tok, pairs):
-    encoded = [e for e in (encode_pair(tok, p, FMT, MAX_SEQ_LEN) for p in pairs) if e is not None]
+    encoded = [e for e in (encode_pair(tok, p, FMT, PREF_MAX_SEQ_LEN) for p in pairs) if e is not None]
     if not encoded:
-        print("no preference pairs fit in MAX_SEQ_LEN, skipping the preference pass")
+        print("no preference pairs fit in PREF_MAX_SEQ_LEN, skipping the preference pass")
         return False
+    if len(encoded) < len(pairs):
+        print(
+            f"{len(pairs) - len(encoded)} of {len(pairs)} pairs are longer than PREF_MAX_SEQ_LEN ({PREF_MAX_SEQ_LEN})"
+        )
     train, held = split(encoded, PREF_VAL_SHARE, random.Random(SEED))
     kinds = {}
     for p in pairs:
@@ -309,6 +362,11 @@ def export_lora_gguf(lora_dir, name="mitski-lora-f16.gguf"):
             print(f"lora conversion with {base}'s config failed ({e})")
             continue
         print(f"saved lora gguf -> {out}")
+        if FMT.name == "qwen4":
+            from training.fit_lora import fuse
+
+            fused, _ = fuse(out, keep=False)
+            print(f"fused {fused} attn_qkv + attn_gate pairs into attn_qkv_gate, the way qwen4 ggufs store them")
         return out
     print(
         f"lora conversion failed. update llama.cpp (git pull) and try:\n  {cmd_hint}\n"
@@ -332,7 +390,7 @@ def read_persona():
 
 
 def vibe_check(model, tok, persona, style_note):
-    FastLanguageModel.for_inference(model)
+    LOADER.for_inference(model)
     notes = (
         "(notes only you can see, for your next message)\nIt's Saturday in the evening (21:14).\n"
         "You're chatting in #game-chat with skye, jay.\n"
@@ -372,8 +430,11 @@ def load_model(precision, name=None):
         load_in_16bit=precision == "bf16",
         full_finetuning=False,
     )
+    if BASE.whole:
+        kwargs.pop("load_in_16bit")
+        kwargs["trust_remote_code"] = True
     try:
-        return FastLanguageModel.from_pretrained(**kwargs)
+        return LOADER.from_pretrained(**kwargs)
     except ValueError as e:
         if OFFLOAD == "off" or not re.search(r"does not fit in GPU memory|dispatched on the CPU", str(e)):
             raise
@@ -384,7 +445,7 @@ def load_model(precision, name=None):
         f"closing anything else on the gpu (llama-server, ollama, games, browser tabs) leaves more of it on the gpu.\n"
     )
     torch.cuda.empty_cache()
-    return FastLanguageModel.from_pretrained(**kwargs, offload_layers="auto")
+    return LOADER.from_pretrained(**kwargs, offload_layers="auto")
 
 
 def export_only():
@@ -404,8 +465,9 @@ def main():
     if EXPORT_ONLY:
         return export_only()
     random.seed(SEED)
+    print(style_line(PATHS))
     precision = pick_precision()
-    print(f"loading {BASE_MODEL} for a {precision} lora")
+    print(f"loading {BASE_MODEL} ({BASE.name}, {FMT.name} format) for a {precision} lora -> {OUT_DIR}")
     model, tokenizer = load_model(precision)
     tok = getattr(tokenizer, "tokenizer", tokenizer)
     tok.model_max_length = MAX_SEQ_LEN
@@ -431,15 +493,9 @@ def main():
     )
     check_masking(tok, train)
 
-    model = FastLanguageModel.get_peft_model(
-        model,
-        r=LORA_RANK,
-        lora_alpha=LORA_ALPHA,
-        lora_dropout=LORA_DROPOUT,
-        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
-        use_gradient_checkpointing="unsloth",
-        random_state=SEED,
-    )
+    model = add_lora(model, LORA_RANK, LORA_ALPHA, LORA_DROPOUT)
+    if BASE.whole and EXPORT_LORA_GGUF:
+        check_export(model)
     args, steps = training_args(len(train), bool(val))
     callbacks = [EarlyStoppingCallback(early_stopping_patience=EARLY_STOP)] if val and EARLY_STOP > 0 else []
     print(
@@ -478,7 +534,7 @@ def main():
             {
                 "PERSONA": persona.get("PERSONA", ""),
                 "STYLE_NOTE": persona.get("STYLE_NOTE", ""),
-                "PROMPT_FORMAT": "qwen",
+                "PROMPT_FORMAT": FMT.name,
             },
             f,
             ensure_ascii=False,
@@ -507,20 +563,11 @@ def main():
             )
 
     print(
-        f"\nnext: put PERSONA and STYLE_NOTE from {PERSONA_FILE} in config/mitski.yaml (the exact same text), and point "
-        f"llama-server's --lora at {os.path.join(OUT_DIR, 'mitski-lora-f16.gguf')}"
+        f"\nnext: put PERSONA and STYLE_NOTE from {PERSONA_FILE} in config/mitski.yaml (the exact same text), set "
+        f'PROMPT_FORMAT: "{FMT.name}", and point llm_lora in paths.yaml at '
+        f"{os.path.join(OUT_DIR, 'mitski-lora-f16.gguf')}"
     )
-    if "heretic" in BASE_MODEL.lower():
-        print(
-            "the heretic gguf her lora goes on, if you don't have it yet (your mmproj-F16.gguf still works for her eyes):\n"
-            "  hf download 0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF RVN-Q4_K_M-multilingual.gguf "
-            "--local-dir models"
-        )
-    else:
-        print(
-            "the plain model + its vision projector for llama-server:\n"
-            "  hf download unsloth/Qwen3.8-27B-GGUF Qwen3.8-27B-UD-Q4_K_XL.gguf mmproj-F16.gguf --local-dir models"
-        )
+    print(BASE.gguf)
 
 
 if __name__ == "__main__":

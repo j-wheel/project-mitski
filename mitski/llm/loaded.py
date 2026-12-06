@@ -124,7 +124,7 @@ def _gate_line(app):
     if not cfg.TURN_GATE:
         return "turn gate: off (TURN_GATE false)"
     if gate.model is None:
-        cheap = "no numpy gate (data/turn_gate.json)"
+        cheap = "no numpy gate (turn_gate.json in her style folder)"
     elif gate.numpy_on:
         reads = "structure + embedded chat" if gate.model.reads_chat else "structure only"
         cheap = f"numpy gate ({reads}, threshold {gate.numpy_threshold:.2f})"

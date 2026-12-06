@@ -9,6 +9,7 @@ import time
 import aiohttp
 import discord
 
+from mitski.admin import own_sends
 from mitski.admin.commands import AdminCommands
 from mitski.admin.relay import RelayLog
 from mitski.brain.planner import Brain
@@ -124,6 +125,7 @@ class App:
         self.style = Style(cfg)
 
         self.owner = Owner(cfg)
+        own_sends.track()
         self.away = Away(cfg, exclude=cfg.sleep_exclude, instant=cfg.no_delay)
         self.reminders = Reminders(cfg)
 

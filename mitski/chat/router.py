@@ -3,6 +3,8 @@ import time
 
 import discord
 
+from mitski.admin import own_sends
+from mitski.admin.registry import parse
 from mitski.chat.messages import NORMAL_TYPES, short_name
 from mitski.core import logs
 from mitski.core.component import Component
@@ -17,6 +19,9 @@ class MessageRouter(Component):
             self.app.turnlog.saw(msg)
         if self._worth_keeping(msg):
             self.app.chatlog.keep(msg)
+        if self._typed_by_hand(msg):
+            await self.app.admin.dispatch(msg)
+            return
         if not self._from_a_person(msg):
             return
         if await self.app.admin.dispatch(msg):
@@ -43,6 +48,13 @@ class MessageRouter(Component):
         if not (isinstance(msg.channel, discord.DMChannel) or self.messages.allowed_channel(msg.channel)):
             return False
         return self.messages.usable(msg)
+
+    def _typed_by_hand(self, msg):
+        if not self.cfg.MITSKI_SELF_COMMANDS or self.me is None or msg.author.id != self.me.id:
+            return False
+        if msg.type not in NORMAL_TYPES or msg.id in self.state.command_replies or own_sends.sent_by_us(msg):
+            return False
+        return parse(msg.content, self.cfg.COMMAND_PREFIX) is not None
 
     def _from_a_person(self, msg):
         author = msg.author

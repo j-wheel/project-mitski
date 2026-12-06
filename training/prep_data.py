@@ -15,13 +15,14 @@ from mitski.core.clock import time_phrase
 from mitski.core.texts import fill, say, wording
 from mitski.llm.prompt_format import Format
 from mitski.paths import Paths
+from training.bases import choose, style_line
 
 PATHS = Paths.discover()
-INPUT = str(PATHS.data_file("messages.jsonl"))
-TRAIN_OUT = str(PATHS.data_file("train.jsonl"))
-VAL_OUT = str(PATHS.data_file("val.jsonl"))
-PREVIEW_OUT = str(PATHS.data_file("preview.txt"))
-PERSONA_OUT = str(PATHS.data_file("persona.yaml"))
+INPUT = str(PATHS.style_file("messages.jsonl"))
+TRAIN_OUT = str(PATHS.style_file("train.jsonl"))
+VAL_OUT = str(PATHS.style_file("val.jsonl"))
+PREVIEW_OUT = str(PATHS.style_file("preview.txt"))
+PERSONA_OUT = str(PATHS.style_file("persona.yaml"))
 CONFIG = str(PATHS.config)
 NAME = OPTIONS["NAME_TRIGGERS"].default[0]
 
@@ -107,7 +108,7 @@ PERSONA_FROM = "config"
 PERSONA = OPTIONS["PERSONA"].default
 STYLE_NOTE = OPTIONS["STYLE_NOTE"].default
 
-FMT = Format("qwen")
+FMT = Format(choose(CONFIG).fmt)
 SPECIAL = re.compile(
     r"<\|[A-Za-z0-9_]{1,40}\|>|</?think>|\[/?(?:INST|SYSTEM_PROMPT|AVAILABLE_TOOLS|TOOL_RESULTS|"
     r"TOOL_CALLS)\]|</?s>"
@@ -502,6 +503,7 @@ def yaml_str(s):
 
 def main():
     global NAME, PERSONA, STYLE_NOTE
+    print(style_line(PATHS))
     cfg = load_config()
     if isinstance(cfg.get("NAME_TRIGGERS"), list) and cfg["NAME_TRIGGERS"]:
         NAME = str(cfg["NAME_TRIGGERS"][0])

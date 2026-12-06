@@ -74,8 +74,8 @@ def human_score(answers):
 class Practice(Component):
     def __init__(self, app):
         super().__init__(app)
-        self.source = app.cfg.paths.data_file("train.jsonl")
-        self.file = JsonFile(app.cfg.paths.data_file("practice.json"), {"done": [], "day": "", "today": 0, "pairs": 0})
+        self.source = app.cfg.paths.style_file("train.jsonl")
+        self.file = JsonFile(app.cfg.paths.style_file("practice.json"), {"done": [], "day": "", "today": 0, "pairs": 0})
         self.data = None
         self.chats = None
 

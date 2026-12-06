@@ -99,7 +99,7 @@ class GateModel:
 class TurnGate(Component):
     def __init__(self, app):
         super().__init__(app)
-        self.path = app.cfg.paths.data_file("turn_gate.json")
+        self.path = app.cfg.paths.style_file("turn_gate.json")
         self.model = None
         self.lora_threshold = DEFAULT_LORA_THRESHOLD
         self.checked = 0

@@ -7,6 +7,10 @@ one gets no answer at all, and she doesn't chat about it either. Set `COMMAND_CH
 work in that channel; leave it at 0 and they work anywhere, dms included. The log goes to `LOG_CHANNEL`, which is a
 separate option, and `LOG_POSTS: false` stops everything being posted there without forgetting which channel it is.
 
+With `MITSKI_SELF_COMMANDS: true`, commands typed from her own account (logged in on your phone or another pc) work
+the same as `OWNER_ID`'s, in the same places. Only what's typed by hand counts: anything the bot itself sends, like
+its answers to commands or her chat, is never run as a command. Off by default.
+
 `!mute` and `!unmute` work on the channel you use them in, wherever `COMMAND_CHANNEL` points, and survive restarts
 (`MUTED_CHANNELS`). While a channel is muted she doesn't read it, talk, react, finish a reply she'd started or join
 it if it's a vc, and she leaves if she's in that vc. Muting a channel also mutes its threads. A reminder that was set
@@ -101,7 +105,7 @@ reloads, so it works from any terminal or launcher. llama-server and the voice s
 `!maintenance` (`MAINTENANCE_MAX_MIN`). It goes through what's left of today's `PRACTICE_PER_DAY` (or `!practice
 10` for ten more), `PRACTICE_REPLIES` tries each, in the foreground instead of waiting for a quiet GPU. Her model,
 the helper model and the preference log keep working, since that's what practice needs. It needs
-`data/train.jsonl` and `PREFERENCE_LOG`, and says so if either is missing.
+`data/styles/<style>/train.jsonl` and `PREFERENCE_LOG`, and says so if either is missing.
 
 `!shutdown` turns her off for good, without the restart: she stops picking up anything new, lets the replies she's
 writing, memory notes and a downtime job she's already on finish (up to 90 seconds), leaves vc, saves and goes

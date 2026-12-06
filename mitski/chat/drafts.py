@@ -7,6 +7,7 @@ from mitski.chat.patterns import (
     EVERYONE_MENTION,
     JUST_HI,
     LIST_LINE,
+    REACTION_TAG,
     ROBOTIC,
     ROLE_MENTION,
     SERVILE,
@@ -28,7 +29,9 @@ ECHO_COVER = 0.6
 LEAK_WORDS = 6
 LEAK_COVER = 0.5
 MEDIA_TAG = re.compile(
-    r"\[(?:youtube video|video|link|gif|image|screenshot|sticker|file|attachment|audio)\b[^\]]*\]", re.I
+    r"\[(?:youtube video|video|link|gif|image|screenshot|sticker|file|attachment|audio|react(?:ion|s|ed|ing)?)\b"
+    r"[^\]]*\]",
+    re.I,
 )
 
 
@@ -56,12 +59,15 @@ class DraftFilter(Component):
             own_prefix = re.compile(
                 r"^\s*(?:" + "|".join(re.escape(n) for n in own) + r")\s*(?:\([^)]{0,60}\))?\s*:\s+", re.I
             )
-        lines = []
+        lines, reacted = [], False
         for line in text.split("\n"):
             if other_prefix and other_prefix.match(line):
                 break
             stickers = [f"[sticker: {s.strip()}]" for s in STICKER_TAG.findall(line)]
             line = STICKER_TAG.sub("", line)
+            reaction = [] if reacted else [f"[reaction: {r.strip()}]" for r in REACTION_TAG.findall(line)][:1]
+            reacted = reacted or bool(reaction)
+            line = REACTION_TAG.sub("", line)
             line = MEDIA_TAG.sub("", line)
             line = ANY_URL.sub("", line)
             line = USER_MENTION.sub("", line)
@@ -80,12 +86,12 @@ class DraftFilter(Component):
             line = guard.calm(line)
             if self.cfg.STRIP_PERIODS and line.endswith(".") and not line.endswith(".."):
                 line = line[:-1].rstrip()
-            for piece in [line] + stickers[:1]:
+            for piece in [line] + stickers[:1] + reaction:
                 if not piece or piece in {",", ";", "-", "*", '"', "'"}:
                     continue
                 if lines and lines[-1].lower() == piece.lower():
                     continue
-                if piece.lower() in said_before:
+                if piece.lower() in said_before and piece not in reaction:
                     continue
                 lines.append(piece[:1900])
         return lines[: self.cfg.MAX_LINES]

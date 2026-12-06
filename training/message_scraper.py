@@ -68,7 +68,7 @@ _output = str(config.get("OUTPUT") or "").strip()
 OUTPUT_PATH = (
     os.path.join(PROJECT_DIR, _output)
     if _output and _output != "data/messages.jsonl"
-    else str(PATHS.data_file("messages.jsonl"))
+    else str(PATHS.style_file("messages.jsonl"))
 )
 PROGRESS_PATH = os.path.join(os.path.dirname(OUTPUT_PATH), "progress.json")
 os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)

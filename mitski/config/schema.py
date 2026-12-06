@@ -37,6 +37,12 @@ SECTIONS = (
             Option("COMMAND_CHANNEL", 0, "the only channel commands work in, 0 = they work anywhere, dms too"),
             Option("COMMAND_PREFIX", "!", "what commands start with (!prefix changes this live)"),
             Option(
+                "MITSKI_SELF_COMMANDS",
+                False,
+                "commands typed from her own account (logged in on your phone or pc) work like OWNER_ID's, in the "
+                "same places. what the bot itself sends never counts as a command",
+            ),
+            Option(
                 "BLACKLIST",
                 [],
                 "words and phrases she never says (!blacklist add / remove / list change this live). a reply that has one gets written again without it, and anything still left is held back. a * at the start or end matches inside longer words too",
@@ -131,9 +137,9 @@ SECTIONS = (
                 "PROMPT_FORMAT",
                 "auto",
                 '"auto" uses the chat template of whatever model llama-server has loaded, so any model works. or '
-                'force one: "qwen" (qwen3.x with thinking off), "v7" (mistral v7, like cydonia 24b), "v3" (mistral '
-                "v3, like rocinante-x 12b). a trained lora needs the format it was trained with, and training needs "
-                "one of the fixed ones",
+                'force one: "qwen" or "qwen3.8" (qwen3.x with thinking off), "qwen4" (qwen4 with thinking off), "v7" '
+                '(mistral v7, like cydonia 24b), "v3" (mistral v3, like rocinante-x 12b). a trained lora needs the '
+                "format it was trained with, and training follows this (qwen4 trains a qwen4 lora)",
             ),
             Option(
                 "LORA_SCALE",
@@ -473,7 +479,7 @@ SECTIONS = (
             Option(
                 "TURN_GATE",
                 True,
-                "with a trained gate (python -m training.turn_gate, data/turn_gate.json), a quick check on every "
+                "with a trained gate (python -m training.turn_gate, data/styles/<style>/turn_gate.json), a quick check on every "
                 "message, learned from when the real her spoke up, decides whether her inner thoughts run at all, "
                 "instead of every THOUGHT_EVERY messages. fewer model calls, and it follows her rhythm. no gate file = "
                 "the old way",
@@ -653,10 +659,10 @@ SECTIONS = (
             Option(
                 "PRACTICE",
                 True,
-                "while she rests (DOWNTIME) with nothing else to do, she practises on her old chats (data/train.jsonl): "
+                "while she rests (DOWNTIME) with nothing else to do, she practises on her old chats (data/styles/<style>/train.jsonl): "
                 "she writes a few replies, a checklist scores how human each one reads, and her real reply next to "
-                "her worst one goes to data/preferences.jsonl for the preference pass in training. needs "
-                "PREFERENCE_LOG. data/val.jsonl is never used, so the turing test stays fair",
+                "her worst one goes to data/styles/<style>/preferences.jsonl for the preference pass in training. needs "
+                "PREFERENCE_LOG. data/styles/<style>/val.jsonl is never used, so the turing test stays fair",
             ),
             Option("PRACTICE_PER_DAY", 30, "most chats she practises on in a day"),
             Option("PRACTICE_REPLIES", 3, "replies she writes for each chat she practises on"),
@@ -1087,7 +1093,7 @@ SECTIONS = (
                 "PREFERENCE_LOG",
                 True,
                 "when a draft of hers is turned down (robotic, playing the AI game, doing the work, didn't answer, ...) "
-                "and the redo passes, she keeps both with the chat they were for (data/preferences.jsonl), so "
+                "and the redo passes, she keeps both with the chat they were for (data/styles/<style>/preferences.jsonl), so "
                 "training/train_qwen.py can teach her lora to write the good one the first time. never with minors or "
                 "opted-out people",
             ),
