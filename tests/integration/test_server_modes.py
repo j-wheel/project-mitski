@@ -215,11 +215,29 @@ async def test_nothing_sexual_about_a_minor_even_when_unrestricted(world):
     assert await world.app.sender.send(world.channel, ["sex with a 15 year old"]) == []
 
 
-async def test_dms_have_no_mode_and_arent_held_to_safe(world):
+async def test_dms_are_safe_until_their_mode_is_changed(world):
     anna = world.people["anna"]
     dm = FakeDM(world.client, anna)
-    assert world.app.policy.mode(dm) is None
+    assert world.app.policy.mode(dm) == SAFE
+    assert [m.content for m in await world.app.sender.send(dm, ["what the fuck", "hey"])] == ["hey"]
+    world.app.policy.set_mode(dm.id, NORMAL)
+    assert world.app.policy.mode(dm) == NORMAL
     assert [m.content for m in await world.app.sender.send(dm, ["what the fuck", "send nudes"])] == ["what the fuck"]
+
+
+async def test_modeset_takes_a_dm_or_a_person(world):
+    anna = world.people["anna"]
+    dm = FakeDM(world.client, anna)
+    world.client.private_channels.append(dm)
+    anna.dm_channel = dm
+    out = await command(world, f"modeset normal {dm.id}")
+    assert "dms with anna" in out and "is now **normal**" in out
+    assert world.app.policy.mode(dm) == NORMAL
+    await command(world, f"modeset unrestricted {anna.id}")
+    assert world.app.policy.mode(dm) == UNRESTRICTED
+    assert "dms with anna" in await command(world, "modes")
+    await command(world, f"modeset safe {anna.id}")
+    assert world.app.policy.mode(dm) == SAFE and dm.id not in world.app.policy.modes
 
 
 async def test_minors_are_still_protected_in_dms(world, monkeypatch):
@@ -242,16 +260,30 @@ async def test_no_flirty_reaction_in_a_safe_server(world, monkeypatch):
     assert msg.reactions == []
 
 
-async def test_gifs_are_capped_at_pg13_in_a_safe_server(world):
-    world.app.cfg.GIF_RATING = "r"
-    assert world.app.policy.gif_rating(world.channel) == "pg-13"
+async def test_gifs_and_pictures_are_strict_in_a_safe_server(world):
+    filters = world.app.media_filter
+    world.app.cfg.MEDIA_FILTER = "off"
+    assert filters.level(world.channel) == "strict" and filters.gif_rating(world.channel) == "pg"
     mode(world, NORMAL)
-    assert world.app.policy.gif_rating(world.channel) == "r"
+    assert filters.level(world.channel) == "moderate"
+    world.channel.is_nsfw = lambda: True
+    assert filters.level(world.channel) == "off" and filters.gif_rating(world.channel) == "r"
 
 
-async def test_gif_rating_isnt_raised(world):
-    world.app.cfg.GIF_RATING = "g"
-    assert world.app.policy.gif_rating(world.channel) == "g"
+async def test_a_filter_is_never_loosened_by_the_mode(world):
+    world.app.cfg.MEDIA_FILTER = "strict"
+    mode(world, UNRESTRICTED)
+    assert world.app.media_filter.gif_rating(world.channel) == "pg"
+
+
+async def test_mediafilter_sets_a_server_and_is_listed(world):
+    mode(world, NORMAL)
+    out = await command(world, f"mediafilter moderate {world.guild.id}")
+    assert "gifs and pictures are now **moderate**" in out
+    assert world.app.media_filter.level(world.channel) == "moderate"
+    assert f"moderate · {world.guild.name}" in await command(world, "mediafilters")
+    await command(world, f"mf strict {world.guild.id}")
+    assert world.guild.id not in world.app.media_filter.levels
 
 
 async def test_modeset(world):
@@ -268,7 +300,9 @@ async def test_modeset_needs_a_mode_and_a_server(world):
 
 
 async def test_modeset_on_a_server_she_isnt_in(world):
-    assert "she isn't in" in await command(world, "modeset normal 123456789012345678")
+    assert "isn't a server, dm, group chat or person she knows" in await command(
+        world, "modeset normal 123456789012345678"
+    )
 
 
 async def test_view_and_list_modes(world):

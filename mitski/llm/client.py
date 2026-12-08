@@ -523,7 +523,22 @@ class LlamaClient(Component):
         if took >= SLOW_SEC:
             self._slow(took, counted, "think" if thinking else "helper" if helper else "reply")
         Metrics.llm_call("think" if thinking else "helper" if helper else "reply", time.monotonic() - start)
+        self._trace("thinking" if thinking else job, prompt, data, took, payload.get("json_schema") is not None)
         return data if raw else data.get("content", "")
+
+    @staticmethod
+    def _trace(kind, prompt, data, took, json_answer):
+        if not log.isEnabledFor(logs.TRACE):
+            return
+        answer = data.get("content", "") if isinstance(data, dict) else str(data or "")
+        t = (data.get("timings") or {}) if isinstance(data, dict) else {}
+        logs.trace(
+            log,
+            f"{kind} | {took:.1f}s | {int(t.get('prompt_n') or 0)} new prompt tokens | "
+            f"{int(t.get('predicted_n') or 0)} written" + (" | json" if json_answer else ""),
+            prompt=str(prompt),
+            answer=answer or "(nothing)",
+        )
 
     def _slow(self, took, data, kind):
         t = data.get("timings") or {} if isinstance(data, dict) else {}

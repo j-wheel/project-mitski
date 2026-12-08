@@ -3,9 +3,11 @@ import time
 from types import SimpleNamespace as NS
 
 import discord
+import pytest
 
 from mitski.testing.fakes import settle
 from mitski.voice.receive import ListeningVoiceClient
+from mitski.voice.talk import NOT_SPEECH, pieces_of
 
 TALKING = struct.pack("<2h", 5000, 5000) * 960
 SILENT = bytes(3840)
@@ -211,3 +213,38 @@ async def test_typing_mode_joins_without_ears(world):
     world.app.cfg.VOICE_MODE = "typing"
     assert world.app.voice.on and not world.app.voice.talk.on
     assert world.app.voice.talk.client_class() is discord.VoiceClient
+
+
+async def test_a_longer_answer_is_said_a_sentence_at_a_time(world):
+    anna = world.people["anna"]
+    ears, calls = in_vc(world, anna, heard="mitski what did you do today")
+    world.replies.append("i went to uni and it was so boring. then i played valorant all night. i lost every game")
+    await speak(world, anna)
+    texts = [p["text"] for p in calls.spoken]
+    assert texts == ["i went to uni and it was so boring. then i played valorant all night.", "i lost every game"]
+    assert len(ears.played) == 2
+
+
+def test_short_sentences_are_said_together():
+    assert pieces_of("hi. yeah. omg no way") == ["hi. yeah. omg no way"]
+    assert pieces_of("") == []
+
+
+async def test_whisper_is_told_the_names_in_the_call(world):
+    anna = world.people["anna"]
+    in_vc(world, anna)
+    hint = world.app.voice.talk.hint()
+    assert "mitski" in hint.lower() and "anna" in hint
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Thank you for watching!", "Please subscribe.", "Subtitles by the Amara.org community", "See you next time."],
+)
+def test_what_whisper_makes_up_on_noise_is_dropped(text):
+    assert NOT_SPEECH.match(text)
+
+
+def test_real_speech_isnt_dropped():
+    assert not NOT_SPEECH.match("thank you so much mitski")
+    assert not NOT_SPEECH.match("did you see my message")

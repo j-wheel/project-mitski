@@ -134,6 +134,20 @@ def test_without_a_style_everything_stays_straight_in_data(tmp_path, monkeypatch
     assert paths.get("lora_out") == tmp_path / "out_mitski2"
 
 
+def test_llm_args_come_out_as_written_and_a_setup_can_change_them(tmp_path, monkeypatch):
+    monkeypatch.setenv("MITSKI_HOME", str(tmp_path))
+    monkeypatch.delenv("MITSKI_STYLE", raising=False)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "paths.yaml").write_text(
+        'use: "big"\nllm_args: "--n-cpu-moe 4"\nbig:\n  llm_args: "--cpu-moe --moe-cache-mib 8192 -b 2048"\n',
+        encoding="utf-8",
+    )
+    assert Paths.discover().get("llm_args") == "--cpu-moe --moe-cache-mib 8192 -b 2048"
+    monkeypatch.setenv("MITSKI_SETUP", "default")
+    assert Paths.discover().get("llm_args") == "--n-cpu-moe 4"
+    assert Paths(tmp_path).get("llm_args") is None
+
+
 def test_unknown_names_are_refused(tmp_path):
     try:
         Paths(tmp_path).get("nope")

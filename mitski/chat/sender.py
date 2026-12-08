@@ -5,7 +5,7 @@ import time
 import discord
 
 from mitski.chat import convo, guard, shape, typos
-from mitski.chat.patterns import NO_PINGS, PING_TAG, REACTION_TAG, STICKER_TAG, is_tag
+from mitski.chat.patterns import IMAGE_TAG, NO_PINGS, PING_TAG, REACTION_TAG, STICKER_TAG, is_tag
 from mitski.core import logs
 from mitski.core.component import Component
 from mitski.core.metrics import Metrics
@@ -112,9 +112,19 @@ class Sender(Component):
             out.ping_done = True
         text_lines = [i for i, ln in enumerate(lines) if not is_tag(ln)]
         last_text = text_lines[-1] if text_lines else -1
+        pictures = {
+            i - 1: m.group(1)
+            for i, m in ((i, IMAGE_TAG.fullmatch(ln)) for i, ln in enumerate(lines))
+            if m and i > 0 and i - 1 in text_lines
+        }
         for i, line in enumerate(lines):
             if self.messages.muted(channel):
                 return out.sent
+            picture = IMAGE_TAG.fullmatch(line)
+            if picture:
+                if i - 1 not in pictures:
+                    await self._picture(out, picture.group(1))
+                continue
             tag = STICKER_TAG.fullmatch(line)
             if tag:
                 await self._sticker(out, tag.group(1))
@@ -130,11 +140,12 @@ class Sender(Component):
             if not line:
                 continue
             line, typo = self._maybe_typo(line)
+            found = await self.app.images.find(pictures[i], channel) if i in pictures else None
             await self._type(out, line, already_typed, LONG_TYPING_MAX if longer else TYPING_MAX)
             if self.messages.muted(channel) or (not out.decided and not out.apply(plan())):
                 return out.sent
             line = out.with_ping(line, is_last=i == last_text)
-            await self._post(out, line)
+            await self._post(out, line, found["file"] if found else None)
             if typo is not None:
                 self._maybe_fix(out.sent[-1], typo)
         return out.sent
@@ -201,6 +212,21 @@ class Sender(Component):
         except discord.HTTPException as e:
             log.warning("sticker failed: %s", e)
 
+    async def _picture(self, out, query):
+        found = await self.app.images.find(query, out.channel)
+        if found is None or self.messages.muted(out.channel):
+            return
+        if not self.messages.instant(out.channel):
+            await asyncio.sleep(random.uniform(0.6, 1.6))
+        try:
+            msg = await out.channel.send(file=found["file"], allowed_mentions=NO_PINGS)
+        except discord.HTTPException as e:
+            log.warning("picture failed: %s", e)
+            return
+        out.sent.append(msg)
+        self.last_sent[out.channel.id] = msg.id
+        self.last_at[out.channel.id] = time.monotonic()
+
     async def _reaction(self, out, msg, text):
         if msg is None or (self.me and msg.author.id == self.me.id):
             return
@@ -222,7 +248,7 @@ class Sender(Component):
             async with self.app.voice.typing_in(out.channel):
                 await asyncio.sleep(seconds)
 
-    async def _post(self, out, line):
+    async def _post(self, out, line, file=None):
         ids = [int(x) for x in dict.fromkeys(PING_TAG.findall(line)) if int(x) in out.allowed]
         mentions = (
             discord.AllowedMentions(
@@ -250,14 +276,21 @@ class Sender(Component):
         if target is not None:
             try:
                 msg = await target.reply(
-                    line, mention_author=bool(out.reply_ping) and not out.sent, allowed_mentions=mentions
+                    line,
+                    mention_author=bool(out.reply_ping) and not out.sent,
+                    allowed_mentions=mentions,
+                    **({"file": file} if file is not None else {}),
                 )
             except discord.HTTPException as e:
                 if e.code not in GONE_OR_INVALID:
                     raise
                 log.warning("couldn't reply to %s's message (%s), sending it plain", target.author, e.text or e.code)
+                if file is not None:
+                    file.reset()
         if msg is None:
-            msg = await out.channel.send(line, allowed_mentions=mentions)
+            msg = await out.channel.send(
+                line, allowed_mentions=mentions, **({"file": file} if file is not None else {})
+            )
         out.sent.append(msg)
         self.last_sent[out.channel.id] = msg.id
         self.last_at[out.channel.id] = time.monotonic()

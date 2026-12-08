@@ -25,7 +25,8 @@ class Preferences(Component):
         rejected, chosen = "\n".join(rejected or []).strip(), "\n".join(chosen or []).strip()
         if len(rejected) < MIN_CHARS or len(chosen) < MIN_CHARS or rejected == chosen:
             return
-        if reply.minors or any(self.memory.opted_out(m.author) for m in reply.ctx.everything):
+        people = [m.author for m in reply.ctx.everything]
+        if self.app.ages.any_known_minor(people) or any(self.memory.opted_out(p) for p in people):
             return
         row = {
             "t": round(time.time()),

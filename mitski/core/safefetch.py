@@ -13,6 +13,8 @@ from mitski.core import logs
 log = logs.get("fetch")
 
 MAX_BYTES = 1_500_000
+IMAGE_MAX_BYTES = 8 * 1024 * 1024
+IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 MAX_REDIRECTS = 3
 TIMEOUT = aiohttp.ClientTimeout(total=12, sock_connect=5, sock_read=8)
 PAGE_TYPES = ("text/html", "application/xhtml+xml", "text/plain")
@@ -182,14 +184,42 @@ class SafeFetcher:
                 return Fetched(str(r.url), kind, text)
         raise Refused("too many redirects")
 
-    async def _read(self, r):
+    async def _read(self, r, limit=MAX_BYTES):
         chunks, size = [], 0
         async for chunk in r.content.iter_chunked(64 * 1024):
             size += len(chunk)
-            if size > MAX_BYTES:
+            if size > limit:
                 raise Refused("too big")
             chunks.append(chunk)
         return b"".join(chunks)
+
+    async def get_image(self, url, limit=IMAGE_MAX_BYTES):
+        try:
+            return await self._get_image(url, limit)
+        except Refused as e:
+            log.info("didn't fetch the image %s: %s", url, e)
+            raise
+        except (aiohttp.ClientError, TimeoutError, OSError, UnicodeError, ValueError) as e:
+            raise Refused(f"couldn't fetch it ({type(e).__name__})") from e
+
+    async def _get_image(self, url, limit):
+        for _hop in range(MAX_REDIRECTS + 1):
+            why = unsafe(url, self.local_ok)
+            if why:
+                raise Refused(why, unsafe=True)
+            async with self._session().get(url, allow_redirects=False, headers={"Accept": "image/*"}) as r:
+                if r.status in (301, 302, 303, 307, 308) and r.headers.get("Location"):
+                    url = urljoin(str(r.url), r.headers["Location"])
+                    continue
+                if r.status != 200:
+                    raise Refused(f"the site said {r.status}")
+                kind = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if kind not in IMAGE_TYPES:
+                    raise Refused(f"not an image ({kind or 'no type'})", unsafe=True)
+                if (r.content_length or 0) > limit:
+                    raise Refused("too big")
+                return await self._read(r, limit), kind
+        raise Refused("too many redirects")
 
 
 async def get_all(fetcher, urls, limit=3, deadline=None):

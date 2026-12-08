@@ -7,6 +7,7 @@ from mitski.core.metrics import Metrics
 from mitski.testing.fakes import FakeChannel, FakeClient, FakeGuild, FakeMessage, FakeUser, settle
 
 QUIET_WORLD = {
+    "AGE_ASSUME_MINOR": False,
     "SAFETY_REVIEW": False,
     "READ_DELAY": [0, 0],
     "READ_CPS": 10_000,

@@ -2,9 +2,11 @@
 
 [Back to the README](../README.md)
 
-- Every server has a mode, and it's `safe` until you change it with `!modeset <safe|normal|unrestricted> <server id>`,
-  including servers she was already in and ones she joins later (`!mode` shows one, `!modes` lists them all, and only
-  servers that aren't safe are stored, in `data/server_modes.json`).
+- Every server, dm and group chat has a mode, and it's `safe` until you change it with
+  `!modeset <safe|normal|unrestricted> <id>` (a server id, a dm or group chat's channel id, or a user id for your dms
+  with them) or on the web UI's servers and dms pages. That includes chats she was already in and ones that start
+  later. `!mode` shows one, `!modes` lists them all, and only chats that aren't safe are stored, in
+  `data/server_modes.json`.
   - `safe` is nice and normal, PG-13: no swearing, nothing sexual, no flirting, no threats even as a joke, no insults
     or roasting. The parts of her persona and feelings about flirting or roasting are left out of her prompt there, a
     draft that breaks the rules is rewritten, her notes model double-checks replies (`SAFETY_REVIEW`), and any line
@@ -14,7 +16,7 @@
     where she can get explicit.
   - In every mode, nothing explicit or flirty around someone she knows is a minor, and nothing sexual about anyone
     under 18. Her custom status shows everywhere, so it's always held to `safe`.
-  - Dms have no mode and work as they always have, with no explicit content.
+  - In dms and group chats the mode decides how she talks too, but nothing gets explicit there, whatever the mode.
 - By default, flirting only gets explicit in channels discord marks as age-restricted
   (`ADULT_CONTENT: nsfw_channels`), never in dms and never when someone in the chat is a minor. Everywhere else she's
   told to keep it PG-13, and anything explicit that still comes out is held back before it's sent.
@@ -25,6 +27,13 @@
   them as a minor everywhere, including age-restricted channels, and an age goes into her memory as if they'd told
   her. The flags are kept in `data/age_flags.json` (also with memory off or after `!forgetme`) and clear when the
   role or bio changes. Bios cost one profile lookup per person a day, at most `AGE_CHECK_BIOS_PER_HOUR`.
+- With `AGE_ASSUME_MINOR` (on by default), anyone who hasn't shown they're an adult counts as under 18 for everything
+  age-gated: explicit content, flirting and romance, starting dms and accepting friend requests. Showing it means an
+  age of 18 or more she remembers them saying, or one in their bio, server bio, pronouns or roles ("im 20", "19 y/o",
+  "she/her | 22", "born in 2003", "18+", a role like "Adult"), kept in `data/age_adults.json`. A sign they're a
+  minor always wins. Her prompt only calls someone a minor when she knows it; otherwise she's told that not
+  everyone is known to be an adult and to keep it age-appropriate. Chats are only left out of her training logs for
+  people she knows are minors.
 - She doesn't start dms by herself unless you turn on `DM_ENABLED` (anyone), `DM_ENABLED_FRIEND` (only people on her
   friends list) or `DM_KEEP_PROMISES`. She never starts one with someone she knows is a minor, and not while she's
   busy. With `FEELINGS` on she also only starts one with people she likes (kept promises still go out). Unprompted

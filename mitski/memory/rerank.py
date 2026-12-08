@@ -28,12 +28,10 @@ class Reranker:
             return None
         payload = {"query": query, "documents": list(docs), "top_n": top_n or len(docs)}
         try:
-            async with self.get_http().post(
-                f"{self.url}/v1/rerank", json=payload, timeout=aiohttp.ClientTimeout(total=20)
-            ) as r:
-                if r.status != 200:
-                    raise RuntimeError(f"rerank server {r.status}: {(await r.text())[:200]}")
-                data = await r.json(content_type=None)
+            try:
+                data = await self._ask(payload)
+            except (aiohttp.ServerDisconnectedError, aiohttp.ClientOSError):
+                data = await self._ask(payload)
         except Exception as e:
             self.fails += 1
             log.info("reranking failed (%r)", e)
@@ -49,3 +47,11 @@ class Reranker:
             self.broken = "every score was the same (a broken gguf?)"
             return None
         return sorted(out, key=lambda x: -x[1])
+
+    async def _ask(self, payload):
+        async with self.get_http().post(
+            f"{self.url}/v1/rerank", json=payload, timeout=aiohttp.ClientTimeout(total=20)
+        ) as r:
+            if r.status != 200:
+                raise RuntimeError(f"rerank server {r.status}: {(await r.text())[:200]}")
+            return await r.json(content_type=None)

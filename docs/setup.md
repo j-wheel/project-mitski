@@ -59,19 +59,29 @@ Qwen4-35B-A3B is a mixture of experts: 35B weights, 3B used per token, plus an 1
 own chat format with thinking off, the same one a Qwen4 lora is trained with (see
 [Training her lora](training.md#qwen4-loras)).
 
-On a 24 GB card with 32 GB+ of RAM, `UD-IQ4_XS` (32 GB) fits with the engram and a few layers of experts in RAM.
-`UD-Q4_K_XL` (36 GB) writes a little better but needs about 12 layers of experts in RAM, which makes long prompts
-slower:
+With 32 GB+ of RAM, the best way to run it keeps the engram and all 256 experts in RAM and only caches the experts
+she uses most on the GPU, so its VRAM use is a number you pick:
 
 ```
 hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-IQ4_XS/*" "mmproj-BF16.gguf" --local-dir models/Qwen4
-llama-server -m models/Qwen4/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --mmproj models/Qwen4/mmproj-BF16.gguf -ot per_layer_token_embd=CPU --load-mode mmap --lazy-mode on --n-cpu-moe 4 --spec-type draft-mtp --spec-draft-n-max 2 -ngl 99 -np 3 -c 36864 -fa on -ctk q8_0 -ctv q8_0 --jinja --host 127.0.0.1 --port 5111
+llama-server -m models/Qwen4/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --mmproj models/Qwen4/mmproj-BF16.gguf -ot per_layer_token_embd=CPU --load-mode mmap --lazy-mode on --cpu-moe --moe-cache-mib 8192 --moe-cache-cpu-share 0.9 -b 2048 -ub 2048 --spec-type draft-mtp --spec-draft-n-max 2 -ngl 99 -np 3 -c 61440 -fa on -ctk q8_0 -ctv q8_0 --jinja --host 127.0.0.1 --port 5111
 ```
 
-`-ot per_layer_token_embd=CPU` keeps the engram in RAM, and `--n-cpu-moe N` moves the experts of N layers there too:
-raise it if VRAM runs out, lower it while there's room. The model has its own MTP head, so `--spec-type draft-mtp`
-drafts tokens with no second model. Qwen's own sampling for chat without thinking is `TEMPERATURE: 0.7`,
-`TOP_P: 0.8`, `TOP_K: 20`, `MIN_P: 0` and `PRESENCE_PENALTY: 1.5`.
+- `-ot per_layer_token_embd=CPU` keeps the 11.5 GB engram in RAM (it only reads a few rows per token)
+- `--cpu-moe` keeps every expert in RAM, and `--moe-cache-mib` is how much of the GPU caches the busy ones. On a 3090
+  with 64 GB of RAM: about 14 GB of VRAM in all with 8192, against about 20.5 GB keeping all but 4 layers of experts
+  on the GPU (`--n-cpu-moe 4`), at the same writing speed (about 95 tokens a second). Prompts read about 40% slower
+  once warm, and the first one after a start is slow while the cache fills. A bigger cache wasn't faster there
+- `--moe-cache-cpu-share 0.9`: most experts that aren't cached run on the CPU, the rest get uploaded so the cache
+  keeps up with what she talks about
+- `-b 2048 -ub 2048` sends the experts over once per 2048 prompt tokens instead of every 512
+- the model has its own MTP head, so `--spec-type draft-mtp` drafts tokens with no second model
+- its cache is small (10 of 40 layers keep one), so `-c 61440` costs little
+
+`UD-Q4_K_XL` (36 GB) writes a little better and, with the experts in RAM, takes no more VRAM. With `mitski-llm` these
+flags live in the setup's `llm_args` in `paths.yaml` (see below). Qwen's own sampling for chat without thinking is
+`TEMPERATURE: 0.7`, `TOP_P: 0.8`, `TOP_K: 20`, `MIN_P: 0` and `PRESENCE_PENALTY: 1.5`; with a style lora, see the
+comment next to them in `mitski.yaml`.
 
 The Qwen3 embedding model and reranker below don't change: they're separate servers.
 
@@ -155,9 +165,15 @@ qwen4:
   llm_mmproj: "models/Qwen4/mmproj-BF16.gguf"
   llm_lora: ""
   llm_turns_lora: ""
+  llm_args: "-ot per_layer_token_embd=CPU --cpu-moe --moe-cache-mib 8192 -c 61440"
 ```
 
 Switching models also means switching `PROMPT_FORMAT` in `mitski.yaml` (`qwen4` or `qwen3.8`).
+
+`llm_args` holds the llama-server flags that belong to one model (what goes to RAM, speculative decoding, its
+context), so launch scripts stay the same for every model. It's used as written, not as a path. `mitski-llm` puts it
+after its own flags, so it can change those too; `MITSKI_LLM_ARGS` adds more for one launch and `MITSKI_CTX` still
+sets the context.
 
 `style:` picks whose messages her lora was trained on when there's more than one: `{style}` in a path becomes that
 name (`llm_lora: "out_qwen4/{style}/mitski-lora-f16.gguf"`), and her training data, preference pairs and turn gate

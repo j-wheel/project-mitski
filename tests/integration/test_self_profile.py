@@ -107,7 +107,7 @@ async def test_she_reads_her_own_profile(world):
     world.app.self_profile.load()
     await world.app.self_profile.refresh()
     note = world.app.self_profile.note()
-    assert 'your bio says "just a girl who loves roblox"' in note
+    assert 'bio "just a girl who loves roblox"' in note
     assert "pronouns she/her" in note and "default profile picture" in note
 
 

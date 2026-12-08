@@ -31,16 +31,37 @@ GROUPS = (
         ),
     ),
     (
+        "games",
+        (
+            Command(
+                "wordle",
+                ("wd",),
+                "[status | force] [channel id]",
+                "she plays today's wordle now (here, or in that channel; force: even if she already did), or how it's gone",
+            ),
+        ),
+    ),
+    (
         "safety modes",
         (
             Command(
                 "modeset",
                 ("ms",),
-                "<safe|normal|unrestricted> <server id ...>",
-                "how far she can go in a server. every server is safe until you change it",
+                "<safe|normal|unrestricted> <server, dm, group chat or user id ...>",
+                "how far she can go in a server, dm or group chat (a user id means your dms with them). everything "
+                "is safe until you change it",
             ),
-            Command("mode", ("mo",), "[server id]", "the mode a server is in (this one without an id)"),
-            Command("modes", ("ml",), "", "what each mode means, and every server's mode"),
+            Command(
+                "mode", ("mo",), "[server, dm, group chat or user id]", "the mode of a chat (this one without an id)"
+            ),
+            Command("modes", ("ml",), "", "what each mode means, every server's mode and the dms that aren't safe"),
+            Command(
+                "mediafilter",
+                ("mf",),
+                "<strict|moderate|off> <server, dm, group chat or user id ...>",
+                "how filtered her gifs and the pictures she posts are there (MEDIA_FILTER everywhere else)",
+            ),
+            Command("mediafilters", ("mfl",), "", "what each media filter means, and the chats that have their own"),
         ),
     ),
     (

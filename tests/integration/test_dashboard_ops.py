@@ -253,6 +253,30 @@ async def test_her_dms_can_be_read_and_written_to(world):
         await world.app.dashboard.stop()
 
 
+async def test_her_servers_and_channels_can_be_browsed_and_written_to(world):
+    anna = world.people["anna"]
+    hi = FakeMessage(world.channel, anna, f"hey <@{world.her.id}> look")
+    hi.mentions = [world.her]
+    base, s = await serve(world)
+    try:
+        async with s.get(f"{base}/api/browse") as r:
+            [server] = (await r.json())["servers"]
+        assert server["id"] == str(world.guild.id) and server["mode"] == "safe"
+        [chan] = [c for c in server["channels"] if c["id"] == str(world.channel.id)]
+        assert chan["can_read"] and chan["can_send"] and chan["hers"]
+        async with s.get(f"{base}/api/browse/{world.channel.id}") as r:
+            [msg] = (await r.json())["messages"]
+        assert msg["text"] == f"hey <@{world.her.id}> look" and msg["shown"] == "hey @mitski look"
+        body = {"channel": str(world.channel.id), "text": "omg hi", "reply_to": str(hi.id)}
+        async with s.post(f"{base}/api/browse/send", json=body, headers=POST) as r:
+            assert r.status == 200
+        sent = world.client.sent[-1]
+        assert sent.content == "omg hi" and sent.reference.message_id == hi.id
+    finally:
+        await s.close()
+        await world.app.dashboard.stop()
+
+
 async def test_friends_requests_and_blocking(world):
     anna, bob = world.people["anna"], world.people["bob"]
     cara = world.person("cara")

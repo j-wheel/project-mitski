@@ -35,6 +35,7 @@
     <a href="#words" data-page="words"><i>Aa</i> Words</a>
     <a href="#chats" data-page="chats"><i>✉</i> Chat history</a>
     <a href="#servers" data-page="servers"><i>▦</i> Servers</a>
+    <a href="#browse" data-page="browse"><i>#</i> Browse</a>
     <div class="nav-title">HER ACCOUNT</div>
     <a href="#dms" data-page="dms"><i>✎</i> DMs</a>
     <a href="#friends" data-page="friends"><i>♥</i> Friends &amp; blocked</a>
@@ -93,6 +94,7 @@
       <div class="card">
         <div class="card-head toolbar">
           <select id="log-level">
+            <option value="TRACE">everything, with how she thinks</option>
             <option value="DEBUG">debug and up</option>
             <option value="INFO" selected>info and up</option>
             <option value="WARNING">warnings and errors</option>
@@ -172,7 +174,7 @@
       <div class="card">
         <div class="card-body table-wrap">
           <table class="grid" id="servers">
-            <thead><tr><th data-sort="name">Server</th><th data-sort="members">Members</th><th data-sort="mode">Mode</th><th data-sort="channel_count">Her channels</th><th data-sort="joins_vc">Joins vc by herself</th><th data-sort="sleeps">Sleeps there</th><th data-sort="instant">No delays</th><th></th></tr></thead>
+            <thead><tr><th data-sort="name">Server</th><th data-sort="members">Members</th><th data-sort="mode">Mode</th><th data-sort="media" title="how filtered her gifs and the pictures she posts are">Gifs &amp; pictures</th><th data-sort="channel_count">Her channels</th><th data-sort="joins_vc">Joins vc by herself</th><th data-sort="sleeps">Sleeps there</th><th data-sort="instant">No delays</th><th></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -362,6 +364,27 @@
       </div>
     </section>
 
+    <section class="page" id="page-browse">
+      <h1>Browse</h1>
+      <div class="row">
+        <div class="card narrow mem-side br-side">
+          <div class="card-head toolbar"><input id="br-q" placeholder="find a server or channel"></div>
+          <div class="card-body mem-list" id="br-list"><span class="muted">loading…</span></div>
+        </div>
+        <div class="card wide">
+          <div class="card-head" id="br-head">Pick a server</div>
+          <div class="card-body">
+            <div class="dm-log" id="br-log"></div>
+            <div class="br-replying hidden" id="br-replying">replying to <b id="br-replying-to"></b> <button type="button" class="ghost mini" id="br-cancel-reply">×</button></div>
+            <form class="dm-compose hidden" id="br-compose" autocomplete="off">
+              <textarea id="br-text" placeholder="write as her (enter sends, shift+enter for a new line)" rows="2"></textarea>
+              <button>Send as her</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="page" id="page-dms">
       <h1>DMs</h1>
       <div class="row">
@@ -477,6 +500,7 @@
   <div class="toast hidden" id="toast"></div>
   <script src="/static/app.js"></script>
   <script src="/static/ops.js"></script>
+  <script src="/static/browse.js"></script>
   <script src="/static/gate.js"></script>
   <script src="/static/maps.js"></script>
   <script src="/static/pages.js"></script>

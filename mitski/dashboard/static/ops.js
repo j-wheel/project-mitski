@@ -337,7 +337,21 @@ async function openDm(arg) {
     }
   } catch (err) { $("#dm-log").innerHTML = `<span class="error">${esc(err.message)}</span>`; return; }
   const d = dmList.find(x => x.id === dmChannel);
-  $("#dm-head").innerHTML = `<b>${esc(d ? d.name : "dm")}</b>${d && !d.group && d.users[0] ? ` <a class="head-link" href="#memory/${d.users[0].id}">their memory →</a>` : ""}`;
+  const modes = ["safe", "normal", "unrestricted"].map(m => `<option${d && m === d.mode ? " selected" : ""}>${m}</option>`).join("");
+  const media = ["strict", "moderate", "off"].map(m => `<option${d && m === d.media ? " selected" : ""}>${m}</option>`).join("");
+  $("#dm-head").innerHTML = `<b>${esc(d ? d.name : "dm")}</b> <select id="dm-mode" title="how far she can go in this chat">${modes}</select> <select id="dm-media" title="how filtered her gifs and pictures are here (off only works in age-restricted server channels, so it's moderate in dms)">${media}</select>${d && !d.group && d.users[0] ? ` <a class="head-link" href="#memory/${d.users[0].id}">their memory →</a>` : ""}`;
+  $("#dm-mode").addEventListener("change", async e => {
+    try {
+      await api("/api/command", { text: `modeset ${e.target.value} ${dmChannel}` });
+      if (d) d.mode = e.target.value;
+    } catch (err) { alert(err.message); }
+  });
+  $("#dm-media").addEventListener("change", async e => {
+    try {
+      await api("/api/command", { text: `mediafilter ${e.target.value} ${dmChannel}` });
+      if (d) d.media = e.target.value;
+    } catch (err) { alert(err.message); }
+  });
   $("#dm-compose").classList.remove("hidden");
   renderDms();
   renderDmList();

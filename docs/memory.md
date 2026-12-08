@@ -31,8 +31,11 @@ About each person she talks to:
 - Open threads to follow up on, inside jokes, things to avoid, and a portrait of who they are and how they get along
 - Her own nickname for them
 - What they play, listen to and watch (`PROFILE_TRACK`), and their Discord profile, read once a day
-  (`PROFILE_READ`): bio, pronouns, connected accounts. So she has a picture of who they are before they've told her
-  much
+  (`PROFILE_READ`): everything on it, the way anyone clicking their name sees it. Bio and server bio, pronouns,
+  server tag, badges, nitro and boosting, connected accounts with their names, the game collection (favourite,
+  played and want-to-play games), theme colours, banner, decoration, nameplate and effect, linked apps and how many
+  servers they share with her, plus any other text on it. So she has a picture of who they are before they've told
+  her much
 - How she feels about them, kept with the rest (see [Her feelings](feelings.md))
 
 About herself (`SELF_NOTES`, at most `SELF_MAX`): what she's said about herself that her

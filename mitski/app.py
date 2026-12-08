@@ -45,12 +45,15 @@ from mitski.core.safefetch import SafeFetcher
 from mitski.core.tasks import Background
 from mitski.dashboard.activity import Activity
 from mitski.dashboard.server import Dashboard
+from mitski.games.wordle import WordlePlayer
 from mitski.llm.client import LlamaClient
 from mitski.llm.gpu import GpuLock
 from mitski.llm.helper import HelperModel
 from mitski.media.emojis import Emojis
 from mitski.media.extras import Extras
 from mitski.media.favorites import FavoriteGifs
+from mitski.media.filters import MediaFilter
+from mitski.media.images import ImagePoster
 from mitski.media.links import LinkReader
 from mitski.media.music import Music
 from mitski.media.reactions import Reactions
@@ -76,6 +79,7 @@ from mitski.social.feelings import Feelings
 from mitski.social.owner import Owner
 from mitski.social.presence import Profiles
 from mitski.social.privacy import PrivacyCommands
+from mitski.social.profiles import ProfileReader
 from mitski.social.reacted import ReactionsSeen
 from mitski.social.routine import Routine
 from mitski.social.sleep import SleepCycle
@@ -91,6 +95,7 @@ SWEEP_EVERY = 600
 FINISH_MAX_SEC = 90
 FINISH_POLL_SEC = 0.5
 HTTP_TIMEOUT = aiohttp.ClientTimeout(total=120)
+KEEPALIVE_SEC = 3
 
 
 def make_client(profiles):
@@ -152,6 +157,7 @@ class App:
         self.turnlog = TurnLog(self)
         self.preferences = Preferences(self)
         self.practice = Practice(self)
+        self.profile_reader = ProfileReader(self)
         self.ages = AgeGuard(self)
         self.policy = ContentPolicy(self)
         self.identity = Identity(cfg)
@@ -175,6 +181,9 @@ class App:
         self.emojis = Emojis(self)
         self.reactions = Reactions(self)
         self.extras = Extras(self)
+        self.media_filter = MediaFilter(self)
+        self.images = ImagePoster(self)
+        self.wordle = WordlePlayer(self)
         self.favorites = FavoriteGifs(self)
         self.youtube = YouTube(self)
         self.fetcher = SafeFetcher()
@@ -318,7 +327,9 @@ class App:
             log.info("%s: %s %s", server, status, body.strip()[:200])
 
     async def _start(self):
-        self.http = aiohttp.ClientSession(timeout=HTTP_TIMEOUT)
+        self.http = aiohttp.ClientSession(
+            timeout=HTTP_TIMEOUT, connector=aiohttp.TCPConnector(keepalive_timeout=KEEPALIVE_SEC)
+        )
         self._load()
         await self.dashboard.start()
         await self.llm.probe()
@@ -336,6 +347,7 @@ class App:
             ("custom-status", self.custom_status.run()),
             ("twitter", self.twitter.run()),
             ("self-profile", self.self_profile.run()),
+            ("wordle", self.wordle.run()),
             ("chat-history", self.chatlog.run()),
             ("downtime", self.downtime.run()),
             ("reminders", self.scheduler.run()),
@@ -356,6 +368,8 @@ class App:
         self.drift.load()
         self.self_profile.load()
         self.policy.load()
+        self.media_filter.load()
+        self.wordle.load()
         self.servers.load()
         self.knowledge.load()
         self.life.load()

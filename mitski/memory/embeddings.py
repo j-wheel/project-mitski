@@ -83,6 +83,12 @@ class Embedder:
         write_atomic(self.file.path, text)
 
     async def _call(self, texts):
+        try:
+            return await self._ask(texts)
+        except (aiohttp.ServerDisconnectedError, aiohttp.ClientOSError):
+            return await self._ask(texts)
+
+    async def _ask(self, texts):
         payload = {"input": texts}
         if self.model:
             payload["model"] = self.model

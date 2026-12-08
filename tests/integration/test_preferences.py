@@ -32,7 +32,7 @@ async def test_a_reply_that_was_fine_keeps_nothing(world):
 
 async def test_nothing_is_kept_with_minors_around(world):
     anna = world.people["anna"]
-    world.app.ages.is_minor = lambda user: user is anna
+    world.app.ages.known_minor = lambda user: user is anna
     world.replies.extend(["she's still here", "ya im still here"])
     await world.send(anna, "mitski are u still here")
     assert logged(world) == []

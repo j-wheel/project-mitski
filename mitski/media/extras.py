@@ -95,7 +95,7 @@ class Extras(Component):
             "api_key": self.cfg.GIPHY_KEY,
             "q": query,
             "limit": 25,
-            "rating": rating or self.cfg.GIF_RATING,
+            "rating": rating or "pg",
             "lang": "en",
         }
         try:
@@ -178,7 +178,7 @@ class Extras(Component):
             if favorites.on and random.random() < float(self.cfg.GIF_FAVORITE_SHARE):
                 gif = await favorites.pick(lines)
             if not gif:
-                gif = await self.find_gif("\n".join(lines), self.app.policy.gif_rating(channel))
+                gif = await self.find_gif("\n".join(lines), self.app.media_filter.gif_rating(channel))
             if not gif:
                 return None, None
             if upload:

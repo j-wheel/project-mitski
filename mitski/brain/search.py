@@ -51,6 +51,13 @@ PAGES_CHARS = 2200
 PAGES_WAIT_SEC = 5
 
 
+SAFE_SEARCH = {
+    "strict": {"ddg": "on", "searxng": 2, "brave": "strict", "google": "active"},
+    "moderate": {"ddg": "moderate", "searxng": 1, "brave": "moderate", "google": "active"},
+    "off": {"ddg": "off", "searxng": 0, "brave": "off", "google": "off"},
+}
+
+
 def strip_html(text):
     return html.unescape(re.sub(r"<[^>]+>", "", text or "")).strip()
 
@@ -164,21 +171,23 @@ class WebSearch(Component):
             return [(r.get("title", ""), r.get("snippet", ""), r.get("link", "")) for r in rows[:5]]
         return []
 
-    async def images(self, query, n=40):
+    async def images(self, query, n=40, level="strict"):
         if not self.provider:
             log.info("no SEARCH_PROVIDER, can't search for images")
             return []
+        level = level if level in SAFE_SEARCH else "strict"
         try:
-            rows = await self._image_rows(query, n)
+            rows = await self._image_rows(query, n, level)
         except Exception:
             log.warning("%s image search for %r failed", self.provider, query, exc_info=True)
             return []
         return [r for r in rows if r.get("url")]
 
-    async def _image_rows(self, query, n):
+    async def _image_rows(self, query, n, level="strict"):
+        safe = SAFE_SEARCH[level]
         if self.provider == "ddg":
             rows = await asyncio.wait_for(
-                asyncio.to_thread(lambda: DDGS().images(query, safesearch="on", max_results=n)), 30
+                asyncio.to_thread(lambda: DDGS().images(query, safesearch=safe["ddg"], max_results=n)), 30
             )
             return [
                 {
@@ -191,7 +200,7 @@ class WebSearch(Component):
                 for r in rows or []
             ]
         if self.provider == "searxng":
-            params = {"q": query, "format": "json", "categories": "images", "safesearch": 2}
+            params = {"q": query, "format": "json", "categories": "images", "safesearch": safe["searxng"]}
             async with self.app.http.get(f"{self.searxng_url}/search", params=params) as r:
                 r.raise_for_status()
                 rows = (await r.json()).get("results") or []
@@ -199,7 +208,7 @@ class WebSearch(Component):
         if self.provider == "brave":
             headers = {"X-Subscription-Token": self.cfg.SEARCH_KEY, "Accept": "application/json"}
             url = "https://api.search.brave.com/res/v1/images/search"
-            params = {"q": query, "count": min(n, 100), "safesearch": "strict"}
+            params = {"q": query, "count": min(n, 100), "safesearch": safe["brave"]}
             async with self.app.http.get(url, params=params, headers=headers) as r:
                 r.raise_for_status()
                 rows = (await r.json()).get("results") or []
@@ -215,7 +224,7 @@ class WebSearch(Component):
                     "cx": self.cfg.SEARCH_CX,
                     "q": query,
                     "searchType": "image",
-                    "safe": "active",
+                    "safe": safe["google"],
                     "num": 10,
                     "start": start,
                 }

@@ -235,7 +235,7 @@ function drawChart() {
 window.addEventListener("resize", drawChart);
 
 
-const LEVELS = { DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40, CRITICAL: 50 };
+const LEVELS = { TRACE: 5, DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40, CRITICAL: 50 };
 const MAX_ROWS = 2000;
 let paused = false, held = [], logCount = 0;
 
@@ -456,6 +456,7 @@ function renderServers() {
       <td><b>${esc(s.name)}</b><div class="muted">${s.id}${s.away ? ` · ${esc(s.away)}` : ""}</div></td>
       <td>${s.members ?? "–"}</td>
       <td><select data-act="mode">${["safe", "normal", "unrestricted"].map(m => `<option${m === s.mode ? " selected" : ""}>${m}</option>`).join("")}</select></td>
+      <td><select data-act="media" title="strict: gifs up to pg, safe search strict. moderate: pg-13. off: no filter, only in age-restricted channels where everyone is a known adult">${["strict", "moderate", "off"].map(m => `<option${m === s.media ? " selected" : ""}>${m}</option>`).join("")}</select></td>
       <td>${s.channels.map(c => `#${esc(c.name)}`).join(", ") || '<span class="muted">none</span>'}</td>
       <td><input type="checkbox" data-act="voice"${s.voice_excluded ? "" : " checked"}></td>
       <td><input type="checkbox" data-act="sleep"${s.sleep_excluded ? "" : " checked"}></td>
@@ -468,6 +469,7 @@ $("#servers tbody").addEventListener("change", async e => {
   const row = e.target.closest("tr[data-id]");
   const id = row.dataset.id, act = e.target.dataset.act;
   const cmd = act === "mode" ? `modeset ${e.target.value} ${id}`
+    : act === "media" ? `mediafilter ${e.target.value} ${id}`
     : act === "voice" ? `${e.target.checked ? "yesvoice" : "novoice"} ${id}`
     : act === "sleep" ? `${e.target.checked ? "sleepinclude" : "sleepexclude"} ${id}`
     : act === "instant" ? `${e.target.checked ? "nodelay" : "yesdelay"} ${id}` : null;

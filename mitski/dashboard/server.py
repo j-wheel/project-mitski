@@ -185,6 +185,9 @@ class Dashboard(Component):
                 web.get("/api/dms/user/{uid}", self._dm_with),
                 web.get("/api/dms/{cid}", self._dm_history),
                 web.post("/api/dms/send", self._dm_send),
+                web.get("/api/browse", self._browse),
+                web.get("/api/browse/{cid}", self._browse_history),
+                web.post("/api/browse/send", self._browse_send),
                 web.get("/api/friends", self._friends),
                 web.post("/api/friends/{uid}", self._friend_action),
                 web.get("/api/gate/{gid}", self._gate),
@@ -471,6 +474,7 @@ class Dashboard(Component):
                     "name": g.name,
                     "members": getattr(g, "member_count", None) or len(getattr(g, "members", []) or []),
                     "mode": app.policy.mode_in(g),
+                    "media": app.media_filter.chosen(g.id),
                     "channels": channels,
                     "voice_excluded": g.id in cfg.voice_exclude,
                     "sleep_excluded": g.id in cfg.sleep_exclude,
@@ -679,6 +683,17 @@ class Dashboard(Component):
             return {"channel": str(channel.id), "messages": await self.ops.history(channel.id)}
 
         return await self._discord(opened())
+
+    async def _browse(self, request):
+        return web.json_response({"servers": self.ops.browse_tree()})
+
+    async def _browse_history(self, request):
+        call = self.ops.history(request.match_info["cid"], request.query.get("before"), request.query.get("limit", 50))
+        return await self._discord(_wrap("messages", call))
+
+    async def _browse_send(self, request):
+        body = await request.json()
+        return await self._discord(self.ops.send(body.get("text"), body.get("channel"), reply_to=body.get("reply_to")))
 
     async def _dm_send(self, request):
         body = await request.json()

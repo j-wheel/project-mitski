@@ -15,6 +15,7 @@ from mitski.core.storage import JsonFile
 from mitski.core.text import cut
 from mitski.core.texts import say, wording
 from mitski.llm.helper import parse_json
+from mitski.social import profile_read
 
 log = logs.get("avatar")
 
@@ -227,17 +228,17 @@ class SelfProfile(Component):
         if me is None:
             return
         try:
-            profile = await me.profile(with_mutual_guilds=False, with_mutual_friends=False)
-        except (discord.HTTPException, TypeError, AttributeError) as e:
+            full, _raw = await self.app.profile_reader.read(me)
+        except (discord.HTTPException, TypeError, AttributeError, ValueError) as e:
             log.info("couldn't read her own profile: %r", e)
-            profile = None
-        meta = getattr(profile, "metadata", None)
+            full = {}
         self.data.update(
-            name=str(getattr(me, "global_name", None) or me.name),
-            username=str(me.name),
-            bio=cut(str(getattr(profile, "bio", None) or getattr(me, "bio", None) or "").strip(), 300),
-            pronouns=cut(str(getattr(meta, "pronouns", None) or "").strip(), 40),
-            banner=bool(getattr(meta, "banner", None) or getattr(profile, "banner", None)),
+            name=str(full.get("name") or getattr(me, "global_name", None) or me.name),
+            username=str(full.get("username") or me.name),
+            bio=cut(str(full.get("bio") or getattr(me, "bio", None) or "").strip(), 300),
+            pronouns=full.get("pronouns", ""),
+            banner="a banner" in (full.get("look") or []),
+            full=full,
             read_at=time.time(),
         )
         avatar = getattr(me, "avatar", None)
@@ -267,10 +268,13 @@ class SelfProfile(Component):
         if not self.cfg.SELF_PROFILE or not self.data.get("read_at"):
             return ""
         d = self.data
-        bits = [say("persona.own_name", name=d.get("name", ""), username=d.get("username", ""))]
-        if d.get("pronouns"):
-            bits.append(say("persona.own_pronouns", pronouns=d["pronouns"]))
-        bits.append(say("persona.own_bio", bio=d["bio"]) if d.get("bio") else wording("persona.own_no_bio"))
+        if d.get("full"):
+            bits = [profile_read.describe(d["full"], who="you")]
+        else:
+            bits = [say("persona.own_name", name=d.get("name", ""), username=d.get("username", ""))]
+            if d.get("pronouns"):
+                bits.append(say("persona.own_pronouns", pronouns=d["pronouns"]))
+            bits.append(say("persona.own_bio", bio=d["bio"]) if d.get("bio") else wording("persona.own_no_bio"))
         if d.get("avatar_character"):
             bits.append(
                 say(

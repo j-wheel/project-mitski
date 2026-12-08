@@ -36,6 +36,7 @@ from mitski.memory.heuristics import (
     unsure,
 )
 from mitski.memory.schema import CATEGORIES, MONTHS, SLOTS
+from mitski.social import profile_read
 
 log = logs.get("memory")
 
@@ -196,36 +197,20 @@ class PeopleStore:
         self.own["facts"] = kept
         return changed
 
-    def saw_profile(self, user, profile):
+    def saw_profile(self, user, info):
         d = self.get(user.id)
         if not d:
             return
-        meta = getattr(profile, "metadata", None)
-        bio = str(getattr(profile, "guild_bio", None) or getattr(profile, "bio", None) or "").strip()
-        pronouns = str(getattr(meta, "pronouns", None) or "").strip()
-        accounts = []
-        for c in getattr(profile, "connections", None) or []:
-            kind = getattr(getattr(c, "type", None), "value", None) or str(getattr(c, "type", "") or "")
-            if kind and kind not in accounts:
-                accounts.append(kind)
-        seen = {"bio": cut(bio, 300), "pronouns": cut(pronouns, 40), "accounts": accounts[:8], "t": time.time()}
-        if {k: v for k, v in seen.items() if k != "t"} != {
-            k: v for k, v in (d.get("discord_profile") or {}).items() if k != "t"
-        }:
-            log.info("%s: read their discord profile (%s)", d.get("name"), ", ".join(k for k in seen if seen[k]))
-        d["discord_profile"] = seen
+        seen = {k: v for k, v in (info or {}).items() if k not in ("status", "activity")}
+        if seen != {k: v for k, v in (d.get("discord_profile") or {}).items() if k != "t"}:
+            log.info("%s: read their discord profile (%s)", d.get("name"), ", ".join(seen))
+        d["discord_profile"] = {**seen, "t": time.time()}
         self.dirty = True
 
     def profile_line(self, d, call):
-        p = d.get("discord_profile") or {}
-        bits = []
-        if p.get("bio"):
-            bits.append(f'bio "{p["bio"]}"')
-        if p.get("pronouns"):
-            bits.append(f"pronouns {p['pronouns']}")
-        if p.get("accounts"):
-            bits.append("connected " + ", ".join(p["accounts"]))
-        return (say("memory.their_profile", name=call) + " ") + "; ".join(bits) + "." if bits else ""
+        p = {k: v for k, v in (d.get("discord_profile") or {}).items() if k not in ("t", "name", "username")}
+        text = profile_read.describe(p)
+        return (say("memory.their_profile", name=call) + " ") + text + "." if text else ""
 
     def mark_dirty(self):
         self.dirty = True

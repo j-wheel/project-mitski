@@ -67,7 +67,7 @@ async def test_staying_quiet_is_kept_and_so_is_someone_asking_for_her(world):
 async def test_nothing_is_kept_with_minors_in_the_chat(world):
     thinking(world, [{"thought": "lol", "target": 1, "motivation": 5}])
     anna = world.people["anna"]
-    world.app.ages.is_minor = lambda user: user is anna
+    world.app.ages.known_minor = lambda user: user is anna
     await chat(world, [("anna", "a"), ("bob", "b"), ("anna", "c")])
     await finish(world)
     assert logged(world) == []

@@ -41,6 +41,7 @@ class Situation(Component):
             self.memory.self_blurb(),
             self.app.profiles.own_status(),
             self.app.emojis.hint(guild),
+            self.app.images.hint(channel),
         ):
             if blurb:
                 parts.append(blurb)
@@ -135,7 +136,7 @@ class Situation(Component):
                 )
         d = self.memory.get(user.id) if user is not None else None
         age = self.memory.current_age(d) if d is not None else None
-        if user is not None and self.app.ages.is_minor(user):
+        if user is not None and self.app.ages.known_minor(user):
             told = (
                 say("chat.minor_is", age=age)
                 if age is not None and age < 18

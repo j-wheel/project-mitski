@@ -69,8 +69,8 @@ async def test_a_reply_she_was_about_to_send_is_dropped(world):
 async def test_a_mute_halfway_through_a_reply_stops_the_rest(world, monkeypatch):
     real = world.app.sender._post
 
-    async def post_then_mute(out, line):
-        await real(out, line)
+    async def post_then_mute(out, line, *rest):
+        await real(out, line, *rest)
         world.app.cfg.muted.add(world.channel.id)
 
     monkeypatch.setattr(world.app.sender, "_post", post_then_mute)

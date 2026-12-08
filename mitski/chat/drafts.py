@@ -5,6 +5,7 @@ from mitski.chat.patterns import (
     ANY_URL,
     CHANNEL_MENTION,
     EVERYONE_MENTION,
+    IMAGE_TAG,
     JUST_HI,
     LIST_LINE,
     REACTION_TAG,
@@ -59,7 +60,9 @@ class DraftFilter(Component):
             own_prefix = re.compile(
                 r"^\s*(?:" + "|".join(re.escape(n) for n in own) + r")\s*(?:\([^)]{0,60}\))?\s*:\s+", re.I
             )
-        lines, reacted = [], False
+        lines, reacted, pictured = [], False, False
+        images = getattr(self.app, "images", None)
+        can_post = images is not None and images.able(self.app.get_channel(channel_id))
         for line in text.split("\n"):
             if other_prefix and other_prefix.match(line):
                 break
@@ -68,6 +71,10 @@ class DraftFilter(Component):
             reaction = [] if reacted else [f"[reaction: {r.strip()}]" for r in REACTION_TAG.findall(line)][:1]
             reacted = reacted or bool(reaction)
             line = REACTION_TAG.sub("", line)
+            image = [] if pictured or not can_post else [f"[image: {q.strip()}]" for q in IMAGE_TAG.findall(line)][:1]
+            pictured = pictured or bool(image)
+            reaction += image
+            line = IMAGE_TAG.sub("", line)
             line = MEDIA_TAG.sub("", line)
             line = ANY_URL.sub("", line)
             line = USER_MENTION.sub("", line)

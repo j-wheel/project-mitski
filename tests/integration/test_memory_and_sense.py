@@ -1,6 +1,5 @@
-from types import SimpleNamespace
-
 from mitski.llm.helper import HelperModel
+from mitski.social import profile_read
 from mitski.testing.fakes import FakeMessage, settle
 
 
@@ -111,14 +110,14 @@ async def test_she_reads_their_discord_profile(world):
     remembering(world)
     anna = world.people["anna"]
     world.app.memory.touch(anna, "hi")
-    profile = SimpleNamespace(
-        bio="cs2 addict | lisbon",
-        metadata=SimpleNamespace(pronouns="she/her"),
-        connections=[SimpleNamespace(type=SimpleNamespace(value="spotify")), SimpleNamespace(type="steam")],
-    )
-    world.app.memory.saw_profile(anna, profile)
+    raw = {
+        "user": {"username": "anna"},
+        "user_profile": {"bio": "cs2 addict | lisbon", "pronouns": "she/her"},
+        "connected_accounts": [{"type": "spotify", "name": "annaxo"}, {"type": "steam", "name": ""}],
+    }
+    world.app.memory.saw_profile(anna, profile_read.read(raw))
     blurb = world.app.memory.blurb(anna)
-    assert 'bio "cs2 addict | lisbon"' in blurb and "she/her" in blurb and "spotify, steam" in blurb
+    assert 'bio "cs2 addict | lisbon"' in blurb and "she/her" in blurb and "spotify (annaxo), steam" in blurb
 
 
 async def test_she_googles_what_people_are_into_once(world, monkeypatch):

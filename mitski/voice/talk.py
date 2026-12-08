@@ -30,8 +30,13 @@ RECENT_SPEAKER_SEC = 25
 ECHO_AFTER_SEC = 0.6
 TIMEOUT = aiohttp.ClientTimeout(total=60)
 NOT_SPEECH = re.compile(
-    r"^\W*(?:thank you\W*|thanks for watching\W*|you|bye\W*|\[.*\]|\(.*\)|subtitles? by.*|music|♪+|\.+)\W*$", re.I
+    r"^\W*(?:thank you\W*|thanks for watching\W*|you|bye\W*|\[.*\]|\(.*\)|subtitles? by.*|music|♪+|\.+|"
+    r"(?:please )?(?:like and )?subscribe\W*.*|thank you for watching\W*.*|see you (?:in the )?next (?:time|video)\W*|"
+    r".*amara\.org.*|transcri(?:bed|ption) by.*|captions? by.*|i'?ll see you (?:guys )?(?:later|next time)\W*)\W*$",
+    re.I,
 )
+PIECE_CHARS = 160
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 SPOKEN_JUNK = re.compile(r"<a?:\w+:\d+>|:\w{2,32}:|https?://\S+|<[@#][!&]?\d+>|[\U0001F000-\U0001FAFF☀-➿]")
 VOICE_NOTE = wording("voice.talking_note")
 
@@ -56,6 +61,19 @@ SAID_AS = wording("voice.said_as")
 SILENT = re.compile(r"\b(?:lol+|lmf?ao+|rofl|xd+|kkk+|ks(?:ks)+)\b|[,.]{2,}(?=\s|$)", re.I)
 LAUGH = re.compile(r"\b(?:a?(?:ha){2,}h?|(?:he){2,}h?|(?:ah){2,}a?)\b", re.I)
 SHORTHAND = re.compile(r"\b(" + "|".join(sorted(SAID_AS, key=len, reverse=True)) + r")\b", re.I)
+
+
+def pieces_of(text, size=PIECE_CHARS):
+    out = []
+    for sentence in SENTENCE_END.split(text.strip()):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        if out and len(out[-1]) + len(sentence) < size // 2:
+            out[-1] = f"{out[-1]} {sentence}"
+        else:
+            out.append(sentence)
+    return out
 
 
 def spoken(lines):
@@ -328,10 +346,19 @@ class VoiceTalk(Component):
             and not guard.does_the_work([ln], asked=False)
         ]
 
+    def hint(self):
+        people = [self._person(u) for u in self.others()]
+        names = [*sorted(self._names()), *(self.messages.call(p) for p in people if p is not None)]
+        return ", ".join(dict.fromkeys(n for n in names if n))[:280]
+
     async def _transcribe(self, audio):
         try:
             async with self.app.http.post(
-                f"{self.url}/hear", data=audio, headers={"Content-Type": "application/octet-stream"}, timeout=TIMEOUT
+                f"{self.url}/hear",
+                data=audio,
+                params={"hint": self.hint()},
+                headers={"Content-Type": "application/octet-stream"},
+                timeout=TIMEOUT,
             ) as r:
                 if r.status != 200:
                     log.info("the voice server couldn't hear that (%s)", r.status)
@@ -341,19 +368,41 @@ class VoiceTalk(Component):
             log.info("voice server unreachable for hearing: %s", e)
             return ""
 
-    async def _say(self, text):
-        payload = {
-            "text": cut(text, 600),
+    def _payload(self, text):
+        return {
+            "text": text,
             "pitch": int(self.cfg.VOICE_SPEAK_PITCH),
             "voice": str(self.cfg.VOICE_SPEAK_VOICE),
             "speed": float(self.cfg.VOICE_SPEAK_SPEED),
         }
-        pcm = await self._synth(payload)
-        vc = self.vc
-        if vc is None or not vc.is_connected() or not pcm:
+
+    async def _say(self, text):
+        parts = pieces_of(cut(text, 600))
+        if not parts:
             return False
         sounds = self.app.voice.sounds
+        said = False
+        nxt = asyncio.ensure_future(self._synth(self._payload(parts[0])))
         sounds.hold()
+        try:
+            for i in range(len(parts)):
+                pcm = await nxt
+                nxt = asyncio.ensure_future(self._synth(self._payload(parts[i + 1]))) if i + 1 < len(parts) else None
+                if not pcm:
+                    continue
+                if not await self._play(pcm):
+                    break
+                said = True
+        finally:
+            if nxt is not None:
+                nxt.cancel()
+            sounds.release()
+        return said
+
+    async def _play(self, pcm):
+        vc = self.vc
+        if vc is None or not vc.is_connected():
+            return False
         done = asyncio.Event()
         loop = asyncio.get_running_loop()
         seconds = len(pcm) / (48000 * 2 * 2)
@@ -366,8 +415,6 @@ class VoiceTalk(Component):
         except Exception:
             log.warning("couldn't play her voice", exc_info=True)
             return False
-        finally:
-            sounds.release()
         return True
 
     async def _synth(self, payload):

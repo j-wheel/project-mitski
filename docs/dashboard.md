@@ -61,15 +61,22 @@ Operating her:
   `blacklist add ...`), with history (up and down arrows) and a searchable list of every command. What a command says
   later, like "maintenance done", shows up there too. `!mute`, `!unmute` and `!printchat` need a Discord channel, so
   they only work there
-- Servers: every server she's in, with its safety mode, whether she joins vc by herself, whether she sleeps there
+- Servers: every server she's in, with its safety mode, how filtered her gifs and pictures are there
+  (`!mediafilter`), whether she joins vc by herself, whether she sleeps there
   and whether she answers there with no delays (`!nodelay`), all changeable from the table. "channels" lists every channel by category to tick the ones she talks in, "notes"
   shows what she knows about the server, "setup" goes through anything the server still wants from her (see
   [Joining servers](#joining-servers)), "get in" opens the server's verify channels (see
   [Verify bots and gates](#verify-bots-and-gates)), and "leave" leaves it. Paste an invite at the top to have her
   join one
+- Browse: every server she's in and its channels and threads, by category, the way Discord shows them, with the
+  ones she talks in, age-restricted ones and read-only ones marked (channels she can't see are greyed out). Open
+  one to read it as she sees it: names instead of raw mentions, pictures, embeds, replies and reactions. Scroll back
+  with "load older", and write as her wherever she's allowed to: what you send goes out from her account right away.
+  "reply" on a message answers that message. An open channel refreshes itself
 - DMs: her DMs as they are on Discord, newest first, with pictures and files. Read any of them, scroll back with "load
   older", and write as her: what you send goes out from her account right away (Enter sends, Shift+Enter is a new
-  line). Open a DM with anyone by their user id, or with "message" on the People page. An open DM refreshes itself
+  line). Each DM has its own safety mode and gif and picture filter at the top. Open a DM with anyone by their user
+  id, or with "message" on the People page. An open DM refreshes itself
 - Friends & blocked: her friend requests (accept, decline or block), friends (message, open their memory, unfriend
   or block), the requests she's sent (cancel) and who she's blocked (unblock). Blocking here works like her own
   blocking: she stops seeing them and it's posted to her relay channel. The owner can't be blocked

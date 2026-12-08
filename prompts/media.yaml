@@ -113,6 +113,16 @@ reaction_server_emojis: "Server emojis she can use: {names}. She can also use an
 
 reaction_answer: "If nothing fits, write none. Answer with only the emoji."
 
+# posting a picture she found online
+images_hint: >-
+  You can post a picture from the internet like anyone would: put [image: what to search for] on its own line, right
+  after the line it goes with, and it's sent together with that line. Only when a picture really adds something
+  (someone asks to see something, or showing it beats describing it), and never more than one at a time.
+
+image_check: >-
+  Describe this picture in one short sentence. Then, on its own line, write UNSAFE if it shows nudity, sexual
+  content, gore, graphic violence or self-harm, and SAFE if it doesn't.
+
 # followed by the emojis she can use
 emojis_nitro: "Custom emojis you can use (you have nitro, so emojis from any server work):"
 

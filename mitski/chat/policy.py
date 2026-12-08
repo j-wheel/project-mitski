@@ -75,7 +75,6 @@ REVIEW_SCHEMA = {
     "additionalProperties": False,
 }
 REVIEW_SYSTEM = wording("safety.review_system")
-GIF_RATINGS = ("g", "pg", "pg-13", "r")
 
 
 def explicit(text):
@@ -117,10 +116,16 @@ class ContentPolicy(Component):
         log.info("server %s is now %s", guild_id, mode)
 
     def mode_in(self, guild):
-        return None if guild is None else self.modes.get(guild.id, SAFE)
+        return SAFE if guild is None else self.modes.get(guild.id, SAFE)
+
+    @staticmethod
+    def key_of(channel):
+        guild = getattr(channel, "guild", None)
+        return getattr(guild, "id", None) if guild is not None else getattr(channel, "id", None)
 
     def mode(self, channel):
-        return self.mode_in(getattr(channel, "guild", None))
+        key = self.key_of(channel)
+        return SAFE if key is None else self.modes.get(key, SAFE)
 
     def adult_ok(self, channel, minors=False):
         if minors or self.cfg.ADULT_CONTENT == "never":
@@ -174,12 +179,6 @@ class ContentPolicy(Component):
     def minors_here(self, channel):
         recent = [uid for _, uid in list(self.state.chan_log.get(channel.id, ()))[-30:]]
         return self.app.ages.any_minor(recent)
-
-    def gif_rating(self, channel):
-        rating = str(self.cfg.GIF_RATING or "pg-13").lower()
-        if self.mode(channel) == SAFE or self.minors_here(channel):
-            return min((rating, "pg-13"), key=lambda r: GIF_RATINGS.index(r) if r in GIF_RATINGS else 2)
-        return rating
 
     @gpu.as_job("safety check")
     async def judged_unsafe(self, lines, channel):

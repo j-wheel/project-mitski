@@ -14,10 +14,11 @@ YT_URL = re.compile(
 )
 STICKER_TAG = re.compile(r"\[sticker:\s*([^\]\(]{1,40}?)\s*(?:\([^\]]*\))?\s*\]", re.I)
 REACTION_TAG = re.compile(r"\[\s*(?:reaction|reacts?|reacted|reacting)\b\s*(?:with\b|:)?\s*([^\]]{1,40}?)\s*\]", re.I)
+IMAGE_TAG = re.compile(r"\[\s*(?:image|img|pic|picture|photo)\s*:\s*([^\]]{2,120}?)\s*\]", re.I)
 
 
 def is_tag(line):
-    return bool(STICKER_TAG.fullmatch(line) or REACTION_TAG.fullmatch(line))
+    return bool(STICKER_TAG.fullmatch(line) or REACTION_TAG.fullmatch(line) or IMAGE_TAG.fullmatch(line))
 
 
 LOW_EFFORT = re.compile(

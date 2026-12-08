@@ -8,7 +8,7 @@ import aiohttp
 
 from mitski.core import logs
 from mitski.core.metrics import Metrics
-from mitski.llm import prompt_format
+from mitski.llm import gpu, prompt_format
 from mitski.llm.client import ModelUnavailable, stopped_at_limit
 
 log = logs.get("helper")
@@ -160,7 +160,15 @@ class HelperModel:
                     if mode is not None:
                         self.json_mode = mode
                     choice = (data.get("choices") or [{}])[0]
-                    return (choice.get("message") or {}).get("content") or "", choice.get("finish_reason") == "length"
+                    text = (choice.get("message") or {}).get("content") or ""
+                    logs.trace(
+                        log,
+                        f"{gpu.JOB.get() or 'helper'} on {self.url} | {time.monotonic() - start:.1f}s",
+                        system=system,
+                        prompt=user_text,
+                        answer=text or "(nothing)",
+                    )
+                    return text, choice.get("finish_reason") == "length"
                 body = (await r.text())[:300]
             if mode == "json_schema" and status in (400, 422, 500):
                 continue

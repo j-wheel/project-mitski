@@ -102,6 +102,9 @@ class VisionClient:
         if choice.get("finish_reason") == "length":
             log.info("a description ran into VISION_TOKENS (%d), keeping its whole sentences", max_tokens)
             text = drop_unfinished(text)
+        logs.trace(
+            log, f"looking at an image | {time.monotonic() - sent:.1f}s", prompt=prompt, answer=text or "(nothing)"
+        )
         return text
 
     async def _post(self, payload):

@@ -1,0 +1,17 @@
+# games she plays (wordle)
+
+# fills in: {day}
+wordle_search: "wordle answer today {day}"
+
+# reading the board from a screenshot when the page can't be read. fills in: {row}
+wordle_read: >-
+  This is a Wordle board. Look at row {row} from the top. If its letters have been checked (green, yellow or grey
+  tiles), write that row as five characters: g for green, y for yellow and - for grey, like "g-y--". If the row
+  hasn't been checked yet, write none. Only answer with that.
+
+# a short message after she plays. fills in: {score}, {grid}, {word}
+wordle_comment: >-
+  You just played today's Wordle in the Discord app in this channel and got {score}/6:
+  {grid}
+  Write one or two short chat messages about how it went, the way you always talk, like you're bragging, laughing at
+  yourself or complaining. Don't say what today's word was.

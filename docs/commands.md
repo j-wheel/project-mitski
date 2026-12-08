@@ -31,9 +31,11 @@ command                     alias   what it does
 !addp <user|role id ...>    !ap     make them amods (look-ups only)
 !delp <user|role id ...>    !dp     take that away again
 !listp                      !lp     list the amods
-!modeset <mode> <server ...> !ms    set a server to safe, normal or unrestricted
-!mode [server]              !mo     the mode a server is in
-!modes                      !ml     what each mode means, and every server's mode
+!modeset <mode> <id ...>    !ms     set a server, dm, group chat or person's dms to safe, normal or unrestricted
+!mode [id]                  !mo     the mode a chat is in (this one without an id)
+!modes                      !ml     what each mode means, every server's mode and the dms that aren't safe
+!mediafilter <level> <id ...> !mf   how filtered gifs and pictures are in a server, dm or group chat (strict, moderate, off)
+!mediafilters               !mfl    what each media filter means, and the chats that have their own
 !ignoreuser <id ...>        !iu     ignore users completely (also forgets them)
 !unignoreuser <id ...>      !uu     stop ignoring users
 !listusers                  !lu     list ignored users
@@ -77,6 +79,7 @@ command                     alias   what it does
 
 !quiet <minutes|off> [server] !q    completely quiet in that server, or everywhere without one
 !profile [refresh]          !pr     what she knows about her own discord profile (refresh: look at it again)
+!wordle [status|force] [channel id] !wd  she plays today's wordle now (here, or there; force: even if she already did), or how it's gone. answers in the log, not the chat
 !life [text]                !lf     her life story, or which parts of it come up for some text
 !body [day <n>|reset]       !bo     how her body feels today, where she is in her cycle, move her in it or start over
 !tweet [preview|now|on|off] !tw     her X account: last tweets, a preview, post one now, switch it

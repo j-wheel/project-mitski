@@ -65,7 +65,7 @@ class TurnLog(Component):
 
     def _private(self, window):
         people = {m.author for m in window if m.author.id != getattr(self.me, "id", None)}
-        if self.app.ages.any_minor(people):
+        if self.app.ages.any_known_minor(people):
             return True
         return any(self.memory.opted_out(p) or p.id in self.cfg.ignored for p in people)
 

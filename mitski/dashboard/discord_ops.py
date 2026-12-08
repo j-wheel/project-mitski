@@ -1,5 +1,6 @@
 import asyncio
 import itertools
+import re
 import time
 
 import discord
@@ -31,6 +32,30 @@ def _user(u):
         "display": getattr(u, "display_name", None) or getattr(u, "global_name", None) or getattr(u, "name", ""),
         "avatar": str(getattr(getattr(u, "display_avatar", None), "url", "") or ""),
     }
+
+
+MENTION = re.compile(r"<(@[!&]?|#)(\d+)>|<a?:(\w+):\d+>")
+
+
+def readable(m):
+    guild = getattr(m, "guild", None)
+    client_user = {u.id: u for u in getattr(m, "mentions", None) or []}
+
+    def name(match):
+        kind, i, emoji = match.group(1), match.group(2), match.group(3)
+        if emoji:
+            return f":{emoji}:"
+        i = int(i)
+        if kind == "#":
+            ch = guild.get_channel(i) if guild is not None else None
+            return f"#{getattr(ch, 'name', 'channel')}"
+        if kind == "@&":
+            role = guild.get_role(i) if guild is not None else None
+            return f"@{getattr(role, 'name', 'role')}"
+        user = client_user.get(i) or (guild.get_member(i) if guild is not None else None)
+        return f"@{getattr(user, 'display_name', None) or getattr(user, 'name', 'someone')}"
+
+    return MENTION.sub(name, getattr(m, "content", "") or "")
 
 
 def _emoji(e):
@@ -269,6 +294,8 @@ class Ops(Component):
                     "group": group,
                     "name": name or "dm",
                     "users": [_user(r) for r in recipients],
+                    "mode": self.app.policy.mode(ch),
+                    "media": self.app.media_filter.chosen(ch.id),
                     "last": getattr(ch, "last_message_id", None) or 0,
                 }
             )
@@ -295,30 +322,103 @@ class Ops(Component):
             kwargs["before"] = discord.Object(id=int(before))
         out = []
         async for m in ch.history(**kwargs):
+            replied = getattr(getattr(m, "reference", None), "resolved", None)
             out.append(
                 {
                     "id": str(m.id),
                     "author": _user(m.author),
                     "mine": m.author.id == me,
                     "text": m.content,
+                    "shown": readable(m),
                     "t": m.created_at.timestamp(),
                     "edited": bool(m.edited_at),
                     "attachments": [{"name": a.filename, "url": a.url} for a in m.attachments],
                     "stickers": [s.name for s in getattr(m, "stickers", [])],
                     "reply_to": str(m.reference.message_id) if m.reference and m.reference.message_id else None,
+                    "replied": {
+                        "who": getattr(replied.author, "display_name", "?"),
+                        "text": (readable(replied) or "")[:120],
+                    }
+                    if isinstance(replied, discord.Message)
+                    else None,
+                    "reactions": [
+                        {"emoji": str(r.emoji), "count": r.count, "me": bool(getattr(r, "me", False))}
+                        for r in getattr(m, "reactions", None) or []
+                        if isinstance(getattr(r, "count", None), int)
+                    ],
+                    "embeds": [
+                        {
+                            "title": e.title or "",
+                            "text": (e.description or "")[:400],
+                            "image": getattr(getattr(e, "image", None), "url", None)
+                            or getattr(getattr(e, "thumbnail", None), "url", None),
+                        }
+                        for e in getattr(m, "embeds", None) or []
+                    ],
+                    "system": m.type not in (discord.MessageType.default, discord.MessageType.reply),
                 }
             )
         out.reverse()
         return out
 
-    async def send(self, text, cid=None, uid=None):
+    def browse_tree(self):
+        out = []
+        for g in sorted(self.app.client.guilds, key=lambda g: g.name.lower()):
+            me = getattr(g, "me", None)
+            channels = []
+            for ch in sorted(
+                [c for c in g.channels if isinstance(c, discord.ForumChannel) or callable(getattr(c, "history", None))],
+                key=lambda c: (getattr(getattr(c, "category", None), "position", -1), getattr(c, "position", 0)),
+            ):
+                channels.append(self._browse_channel(ch, me))
+                for t in sorted(getattr(ch, "threads", None) or [], key=lambda t: -(t.last_message_id or 0))[:10]:
+                    channels.append(self._browse_channel(t, me))
+            out.append(
+                {
+                    "id": str(g.id),
+                    "name": g.name,
+                    "icon": str(getattr(getattr(g, "icon", None), "url", "") or ""),
+                    "mode": self.app.policy.mode_in(g),
+                    "channels": channels,
+                }
+            )
+        return out
+
+    def _browse_channel(self, ch, me):
+        perms = ch.permissions_for(me) if me is not None else None
+        thread = isinstance(ch, discord.Thread)
+        forum = isinstance(ch, discord.ForumChannel)
+        read = perms is None or (perms.view_channel and perms.read_message_history)
+        write = perms is None or (
+            perms.view_channel and (perms.send_messages_in_threads if thread else perms.send_messages)
+        )
+        return {
+            "id": str(ch.id),
+            "name": ch.name,
+            "kind": "thread" if thread else type(ch).__name__.replace("Channel", "").lower(),
+            "category": getattr(getattr(ch if not thread else ch.parent, "category", None), "name", "") or "",
+            "parent": str(ch.parent_id) if thread else None,
+            "can_read": bool(read) and not forum,
+            "can_send": bool(write) and not forum,
+            "hers": ch.id in self.cfg.channels,
+            "nsfw": bool(getattr(ch, "is_nsfw", lambda: False)()),
+            "topic": (getattr(ch, "topic", None) or "")[:200],
+        }
+
+    async def send(self, text, cid=None, uid=None, reply_to=None):
         text = str(text or "").strip()
         if not text:
             raise ValueError("nothing to send")
         if len(text) > SEND_MAX:
             raise ValueError(f"discord takes at most {SEND_MAX} characters")
         ch = await self._channel(cid, uid)
-        sent = await ch.send(text, allowed_mentions=discord.AllowedMentions.none())
+        reference = None
+        if reply_to:
+            try:
+                reference = await ch.fetch_message(int(reply_to))
+            except (discord.HTTPException, ValueError):
+                reference = None
+        sent = await ch.send(text, allowed_mentions=discord.AllowedMentions.none(), reference=reference)
         self.state.recent_said[ch.id].append(text)
         log.info("sent as her from the dashboard to %s: %s", getattr(ch, "recipient", None) or ch.id, text[:120])
         return {"id": str(sent.id), "channel": str(ch.id)}

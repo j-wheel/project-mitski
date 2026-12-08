@@ -27,6 +27,12 @@ PLACES = (
         "out_mitski2/{style}/mitski-turns-lora-f16.gguf",
         "her turn-taking lora (training/train_turns.py), loaded next to llm_lora and only used to decide when to join in",
     ),
+    (
+        "llm_args",
+        "",
+        "extra llama-server arguments for this model, like how much of it goes to ram (--n-cpu-moe 8) or "
+        "speculative decoding. not a path, it's used as written",
+    ),
     ("embed_model", "models/Qwen3-Embedding-0.6B-Q8_0.gguf", "embedding model for memory search"),
     ("rerank_model", "models/qwen3-reranker-0.6b-q8_0.gguf", "reranker for what she remembers (RERANK_URL)"),
     ("her voice (tools/voice_server.py)", None),
@@ -39,6 +45,7 @@ PLACES = (
 )
 DEFAULTS = {p[0]: p[1] for p in PLACES if p[1] is not None}
 COMMANDS = {"llama_server"}
+WORDS = {"llm_args"}
 USE = "use"
 STYLE = "style"
 STYLES = "styles"
@@ -138,6 +145,8 @@ class Paths:
         if not raw.strip():
             return None
         raw = raw.strip()
+        if name in WORDS:
+            return raw
         if name in COMMANDS and not any(c in raw for c in "/\\~"):
             found = shutil.which(raw)
             if found:
@@ -194,7 +203,8 @@ def main(argv):
     except KeyError as e:
         print(e.args[0], file=sys.stderr)
         return 2
-    sys.stdout.buffer.write(((path.as_posix() if path is not None else "") + "\n").encode("utf-8"))
+    text = "" if path is None else path if isinstance(path, str) else path.as_posix()
+    sys.stdout.buffer.write((text + "\n").encode("utf-8"))
     return 0
 
 

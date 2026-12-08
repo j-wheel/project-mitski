@@ -168,9 +168,10 @@ class FakeMessage:
         self.jump_url = f"https://discord.com/channels/0/{channel.id}/{self.id}"
         channel.messages.append(self)
 
-    async def reply(self, content, mention_author=False, allowed_mentions=None):
+    async def reply(self, content, mention_author=False, allowed_mentions=None, file=None):
         msg = FakeMessage(self.channel, self.channel.client.user, content, reference=self)
         msg.pinged = mention_author
+        msg.file = file
         self.channel.client.sent.append(msg)
         return msg
 
@@ -222,9 +223,43 @@ class FakeRelationship:
         self.client.relationships.remove(self)
 
 
+def raw_profile(user, profile):
+    meta = getattr(profile, "metadata", None)
+    accounts = []
+    for c in getattr(profile, "connections", None) or []:
+        kind = getattr(getattr(c, "type", None), "value", None) or str(getattr(c, "type", "") or "")
+        accounts.append({"type": kind, "name": getattr(c, "name", "") or ""})
+    return {
+        "user": {"username": getattr(user, "name", ""), "global_name": getattr(user, "global_name", None)},
+        "user_profile": {"bio": getattr(profile, "bio", "") or "", "pronouns": getattr(meta, "pronouns", "") or ""},
+        "guild_member_profile": {"bio": getattr(profile, "guild_bio", None) or ""},
+        "connected_accounts": accounts,
+    }
+
+
+class FakeHTTP:
+    def __init__(self, client):
+        self.client = client
+
+    async def get_user_profile(self, uid, guild_id=None, **kwargs):
+        user = self.client.user if uid == self.client.user.id else self.client.get_user(uid)
+        raw = getattr(user, "raw_profile", None)
+        if raw is not None:
+            return raw
+        fetch = getattr(user, "profile", None)
+        if not callable(fetch):
+            raise AttributeError("no profile")
+        try:
+            profile = await fetch()
+        except TypeError:
+            profile = await fetch(with_mutual_guilds=False, with_mutual_friends=False)
+        return raw_profile(user, profile)
+
+
 class FakeClient:
     def __init__(self, name="mitski"):
         self.user = FakeUser(name)
+        self.http = FakeHTTP(self)
         self.guilds = []
         self.emojis = []
         self.sent = []

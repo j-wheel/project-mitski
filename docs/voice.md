@@ -27,8 +27,16 @@ The audio models run in a separate process, `tools/voice_server.py`, in the pyth
 <Applio>\env\python.exe tools\voice_server.py
 ```
 
-Useful flags: `--stt-model openai/whisper-large-v3-turbo` (hears better, more vram), `--stt-language en` (stops
-whisper guessing the language), `--tts-device cpu` (kokoro is small), `--pitch`, `--index-rate`, `--protect`,
+She hears with whisper large-v3-turbo (about 1.6 GB of vram, close to whisper's biggest model in accuracy and much
+faster). `--stt-model openai/whisper-small` uses a smaller one on a small gpu. With each bit of speech she sends the
+names of everyone in the call and her own names along as a hint, so whisper spells them right ("mitski", not "mitzi"),
+and loops whisper makes up on noise ("you you you you", "thank you for watching", "subtitles by...") are cut or
+dropped. Hearing and speaking have their own locks, so she can hear someone while she's still talking. A longer
+answer is said a sentence or two at a time: the first one plays while the next is still being made, so she starts
+talking sooner.
+
+Useful flags: `--stt-language en` (stops whisper guessing the language), `--tts-device cpu` (kokoro is small),
+`--pitch`, `--index-rate`, `--protect`,
 `--f0`, `--no-rvc` (plain kokoro voice). `VOICE_SPEAK_VOICE`, `VOICE_SPEAK_PITCH` and `VOICE_SPEAK_SPEED` in
 `mitski.yaml` pick the kokoro voice, the rvc pitch shift (0 for a female kokoro voice, about +12 for a male one) and
 her speed. The log warns at startup if the voice server isn't answering.

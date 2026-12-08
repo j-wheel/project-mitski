@@ -980,7 +980,28 @@ SECTIONS = (
         "gifs (giphy, tenor's api was shut down in june 2026)",
         (
             Option("GIF_CHANCE", 0.1, "chance she sends a gif after a reply"),
-            Option("GIF_RATING", "pg-13", "g, pg, pg-13, r"),
+            Option(
+                "MEDIA_FILTER",
+                "strict",
+                "how filtered her gifs and the pictures she posts are, unless a server or dm has its own (!mediafilter, "
+                'the web UI): "strict" = gifs up to pg and safe search strict, "moderate" = pg-13 and safe search '
+                'moderate, "off" = no filter, only in age-restricted channels where everyone is a known adult. '
+                "safe-mode chats are always strict, and off becomes moderate anywhere else",
+                choices=("strict", "moderate", "off"),
+            ),
+            Option(
+                "IMAGES",
+                True,
+                "she can post pictures she finds online (with SEARCH_PROVIDER), with a message or on their own, when "
+                "a picture really adds something",
+            ),
+            Option("IMAGES_PER_HOUR", 6, "most pictures she posts in an hour"),
+            Option(
+                "IMAGE_CHECK",
+                True,
+                "she looks at each picture with her vision model before posting it and skips any with nudity, sexual "
+                "content, gore or graphic violence. with this on and no vision model she posts no pictures",
+            ),
             Option("GIF_STYLE", "", 'added to every gif search, e.g. "anime". empty = nothing added'),
             Option(
                 "GIF_UPLOAD",
@@ -1005,6 +1026,32 @@ SECTIONS = (
             ),
             Option("GIF_SAVES_PER_DAY", 3, "most gifs she saves in a day"),
             Option("GIF_FAVORITES_MAX", 100, "she stops saving new ones once she has this many favourites"),
+        ),
+    ),
+    Section(
+        "games",
+        (
+            Option(
+                "WORDLE",
+                False,
+                "once a day she plays the Wordle activity in one of her channels, by herself, in a real browser "
+                "logged in as her (pip install playwright, then: python -m playwright install chromium). !wordle "
+                "plays now, !wordle status shows how it went",
+            ),
+            Option(
+                "WORDLE_CHEAT",
+                False,
+                "she looks up today's answer online before playing. off = she works it out herself from the colours, "
+                "as well as she can",
+            ),
+            Option("WORDLE_CHANNELS", [], "channel ids she may play in, empty = any of her CHANNELS"),
+            Option("WORDLE_HOURS", [10, 23], "the hours of the day (her TIMEZONE) she plays in, from and until"),
+            Option("WORDLE_COMMENT", True, "after playing she says something about how it went"),
+            Option(
+                "WORDLE_HEADLESS",
+                True,
+                "the browser runs out of sight. false = you can watch it play (and see where it gets stuck)",
+            ),
         ),
     ),
     Section(
@@ -1077,7 +1124,19 @@ SECTIONS = (
                 'she reads people\'s roles and names for signs they\'re under 18 (an age, a range, "minor", "-18") '
                 "and never gets explicit with them, anywhere",
             ),
-            Option("AGE_CHECK_BIOS", True, "also read the bio of people she talks to (one profile lookup a day each)"),
+            Option(
+                "AGE_CHECK_BIOS",
+                True,
+                "also read the whole profile of people she talks to (bio, server bio, pronouns, game collection, "
+                "badges, connections...), one profile lookup a day each",
+            ),
+            Option(
+                "AGE_ASSUME_MINOR",
+                True,
+                "anyone who hasn't shown they're an adult (said their age, an age of 18+ in their bio, server bio, "
+                "pronouns or roles, or one she remembers) counts as under 18 for everything age-gated: explicit "
+                "content, flirting and romance, starting dms and accepting friend requests",
+            ),
             Option("AGE_CHECK_BIOS_PER_HOUR", 20, "most profile lookups she does in an hour"),
             Option(
                 "MEMORY_OPTOUT",
@@ -1148,7 +1207,14 @@ SECTIONS = (
                 "failed model calls in a row before she stops trying for a while (background work doesn't count)",
             ),
             Option("LLM_PAUSE_SEC", 60.0, "how long she waits before trying the model again after that"),
-            Option("LOG_LEVEL", "INFO", "console log level: DEBUG, INFO, WARNING"),
+            Option(
+                "LOG_LEVEL",
+                "INFO",
+                "console log level: TRACE, DEBUG, INFO or WARNING. TRACE also shows how she thinks: the whole prompt "
+                "and answer of every model call (her replies, inner thoughts, plans, memory notes, checks, what she "
+                "sees in images), so it's very long",
+                choices=("trace", "debug", "info", "warning"),
+            ),
             Option(
                 "PRINTCHAT_BROWSER",
                 "",

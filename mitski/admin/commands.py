@@ -11,12 +11,14 @@ import yaml
 from mitski.admin import printchat
 from mitski.admin.registry import AMOD, help_text, parse
 from mitski.chat.blacklist import entries_in
-from mitski.chat.policy import ABOUT_MODES, MODES
+from mitski.chat.policy import ABOUT_MODES, MODES, SAFE
 from mitski.config import ConfigError, prefix_problem
 from mitski.core import logs
 from mitski.core.component import Component
 from mitski.core.text import SNOWFLAKE, cut
 from mitski.llm import loaded
+from mitski.media.filters import ABOUT as FILTER_ABOUT
+from mitski.media.filters import LEVELS as FILTER_LEVELS
 from mitski.reminders.timing import describe
 from mitski.social.away import ALL
 from mitski.social.feelings import BOUNDS, EVENTS_KEPT, fresh_regard
@@ -32,6 +34,7 @@ CANCEL_WORDS = re.compile(r"\b(?:cancel|remove|delete|forget)\b")
 MEMORY_COMMANDS = {"mem", "forget", "note", "set"}
 EXPORT_FLAG = re.compile(r"(?:^|\s)--(png|pdf)(?=\s|$)", re.I)
 MODE_WORD = re.compile(rf"\b({'|'.join(MODES)})\b", re.I)
+FILTER_WORD = re.compile(rf"\b({'|'.join(FILTER_LEVELS)})\b", re.I)
 HAND_SET = {"like": "like", "trust": "trust", "chemistry": "spark", "spark": "spark", "hurt": "hurt"}
 
 
@@ -335,25 +338,59 @@ class AdminCommands(Component):
             return ["servers only"]
         return self._remove(MUTED, self.cfg.muted, [channel.id], self.channel_label)
 
+    async def mode_target(self, i):
+        guild = self.messages.guild(i)
+        if guild is not None:
+            return guild.id, self.guild_label(guild.id)
+        channel = self.app.get_channel(i)
+        if isinstance(channel, (discord.DMChannel, discord.GroupChannel)):
+            return channel.id, self.chat_label(channel)
+        user = self.app.get_user(i)
+        if user is None:
+            return None, f"`{i}` isn't a server, dm, group chat or person she knows"
+        dm = getattr(user, "dm_channel", None)
+        if dm is None:
+            try:
+                dm = await user.create_dm()
+            except discord.HTTPException as e:
+                return None, f"couldn't open her dms with {self.user_label(i)} ({e})"
+        return dm.id, self.chat_label(dm)
+
+    @staticmethod
+    def chat_label(channel):
+        if isinstance(channel, discord.DMChannel):
+            who = getattr(channel, "recipient", None)
+            return f"dms with {getattr(who, 'name', '?')} `{channel.id}`"
+        names = ", ".join(getattr(u, "name", "?") for u in list(getattr(channel, "recipients", None) or [])[:4])
+        return f"group chat {getattr(channel, 'name', None) or names or '?'} `{channel.id}`"
+
     async def _modeset(self, call):
         word = MODE_WORD.search(call.rest)
         if word is None or not call.ids:
-            return [f"usage: `{self.cfg.COMMAND_PREFIX}modeset <{'|'.join(MODES)}> <server id ...>`"]
+            return [
+                f"usage: `{self.cfg.COMMAND_PREFIX}modeset <{'|'.join(MODES)}> <server, dm, group chat or user id ...>`"
+            ]
         mode, out = word.group(1).lower(), []
-        for gid in self.server_ids(call.ids):
-            if self.messages.guild(gid) is None:
-                out.append(f"she isn't in `{gid}`")
+        for i in dict.fromkeys(call.ids):
+            key, label = await self.mode_target(i)
+            if key is None:
+                out.append(label)
                 continue
-            self.app.policy.set_mode(gid, mode)
-            out.append(f"{self.guild_label(gid)} is now **{mode}**")
+            self.app.policy.set_mode(key, mode)
+            out.append(f"{label} is now **{mode}**")
         return out
 
     async def _mode(self, call):
-        guild = self.messages.guild(call.ids[0]) if call.ids else getattr(call.channel, "guild", None)
-        if guild is None:
-            return [f"usage: `{call.cmd} <server id>`" if not call.ids else f"not in `{call.ids[0]}`"]
-        mode = self.app.policy.mode_in(guild)
-        return [f"{self.guild_label(guild.id)} is **{mode}**: {ABOUT_MODES[mode]}"]
+        if call.ids:
+            key, label = await self.mode_target(call.ids[0])
+            if key is None:
+                return [label]
+        else:
+            key = self.app.policy.key_of(call.channel)
+            guild = getattr(call.channel, "guild", None)
+            label = self.guild_label(guild.id) if guild is not None else self.chat_label(call.channel)
+        mode = self.app.policy.modes.get(key, SAFE)
+        return [f"{label} is **{mode}**: {ABOUT_MODES[mode]}"]
 
     async def _modes(self, call):
         policy = self.app.policy
@@ -361,7 +398,79 @@ class AdminCommands(Component):
         servers = "\n".join(
             f"{policy.mode_in(g)} · {self.guild_label(g.id)}" for g in sorted(self.app.guilds, key=lambda g: g.name)
         )
-        return [f"{about}\n\n**servers**\n{servers or 'none'}\n-# dms aren't part of this"]
+        guild_ids = {g.id for g in self.app.guilds}
+        chats = []
+        for key, mode in sorted(policy.modes.items()):
+            if key in guild_ids:
+                continue
+            channel = self.app.get_channel(key)
+            chats.append(f"{mode} · {self.chat_label(channel) if channel is not None else f'`{key}`'}")
+        dms = "\n".join(chats) or "all safe"
+        return [f"{about}\n\n**servers**\n{servers or 'none'}\n\n**dms and group chats**\n{dms}"]
+
+    async def _mediafilter(self, call):
+        word = FILTER_WORD.search(call.rest)
+        if word is None or not call.ids:
+            return [
+                f"usage: `{self.cfg.COMMAND_PREFIX}mediafilter <{'|'.join(FILTER_LEVELS)}> "
+                "<server, dm, group chat or user id ...>`"
+            ]
+        level, out = word.group(1).lower(), []
+        for i in dict.fromkeys(call.ids):
+            key, label = await self.mode_target(i)
+            if key is None:
+                out.append(label)
+                continue
+            self.app.media_filter.set(key, level)
+            out.append(f"{label}: gifs and pictures are now **{level}**")
+        return out
+
+    async def _mediafilters(self, call):
+        filters = self.app.media_filter
+        about = "\n".join(f"**{f}**: {FILTER_ABOUT[f]}" for f in FILTER_LEVELS)
+        own = []
+        for key, level in sorted(filters.levels.items()):
+            guild = self.messages.guild(key)
+            channel = None if guild is not None else self.app.get_channel(key)
+            label = (
+                self.guild_label(key)
+                if guild is not None
+                else self.chat_label(channel)
+                if channel is not None
+                else f"`{key}`"
+            )
+            own.append(f"{level} · {label}")
+        listing = "\n".join(own) or "none"
+        return [
+            f"{about}\n\neverywhere else: **{filters.default}** (MEDIA_FILTER)\n\n**their own**\n{listing}\n"
+            "-# safe-mode chats are always strict, and off only works in age-restricted channels with known adults"
+        ]
+
+    @staticmethod
+    def to_console(call, lines):
+        if getattr(call.channel, "dashboard", None) is not None:
+            return lines
+        for line in lines:
+            log.info("%s: %s", call.name, line)
+        return []
+
+    async def _wordle(self, call):
+        words = call.rest.split()
+        if words and words[0].lower() == "status":
+            return self.to_console(call, self.app.wordle.report())
+        again = bool(words) and words[0].lower() == "force"
+        channel = self.app.get_channel(call.ids[0]) if call.ids else call.channel
+        problem = self.app.wordle.cant_play(channel)
+        if problem:
+            return self.to_console(call, [problem])
+        if self.app.wordle.played_today() and not again:
+            return self.to_console(call, ["she already played today's wordle, `wordle force` plays anyway"])
+        self.app.tasks.spawn(self._wordle_now(channel, again), name="wordle-now")
+        return self.to_console(call, [f"playing today's wordle in #{channel.name}, this takes a minute or two"])
+
+    async def _wordle_now(self, channel, again):
+        out = await self.app.wordle.play(channel, forced=True, again=again)
+        log.info("wordle in #%s: %s", channel.name, out)
 
     async def _addp(self, call):
         return self._add(AMODS, self.cfg.amod, call.ids, self.amod_label)

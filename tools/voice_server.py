@@ -34,7 +34,11 @@ def parse():
     p.add_argument("--voice", default="af_heart", help="default kokoro voice")
     p.add_argument("--lang", default="a", help="kokoro language: a american english, b british english")
     p.add_argument("--tts-device", default="cuda", help="cuda or cpu (kokoro is small, cpu works fine too)")
-    p.add_argument("--stt-model", default="openai/whisper-small", help="e.g. openai/whisper-large-v3-turbo")
+    p.add_argument(
+        "--stt-model",
+        default="openai/whisper-large-v3-turbo",
+        help="openai/whisper-large-v3-turbo (about 1.6 GB, accurate), or openai/whisper-small for a small gpu",
+    )
     p.add_argument("--stt-device", default="cuda")
     p.add_argument("--stt-language", default="", help="force a language like en or pt, empty to detect it")
     p.add_argument("--no-rvc", action="store_true", help="plain kokoro voice, skip the rvc model")
@@ -48,6 +52,22 @@ def parse():
         print(f"no index at {args.index}, going without one")
         args.index = ""
     return args
+
+
+def unloop(text, most=3):
+    words = text.split()
+    out = []
+    for size in (1, 2, 3):
+        out, i = [], 0
+        while i < len(words):
+            chunk = words[i : i + size]
+            repeats = 1
+            while words[i + repeats * size : i + (repeats + 1) * size] == chunk and chunk:
+                repeats += 1
+            out += chunk * min(repeats, most)
+            i += size * repeats
+        words = out
+    return " ".join(words)
 
 
 def resample(audio, src, dst):
@@ -131,6 +151,7 @@ class Voice:
     def __init__(self, args):
         self.args = args
         self.lock = threading.Lock()
+        self.stt_lock = threading.Lock()
         self.rvc = None
         self.tts = {}
         self.stt = None
@@ -183,7 +204,14 @@ class Voice:
 
         device = self.args.stt_device if torch.cuda.is_available() or self.args.stt_device == "cpu" else "cpu"
         dtype = torch.float16 if device.startswith("cuda") else torch.float32
-        self.stt = pipeline("automatic-speech-recognition", model=self.args.stt_model, device=device, dtype=dtype)
+        self.stt = pipeline(
+            "automatic-speech-recognition",
+            model=self.args.stt_model,
+            device=device,
+            dtype=dtype,
+            model_kwargs={"attn_implementation": "sdpa"},
+        )
+        self.stt_device = device
         print(f"stt: {self.args.stt_model} on {device}")
 
     def speak(self, text, pitch=None, voice=None, speed=1.0):
@@ -227,7 +255,7 @@ class Voice:
             )
         return to_pcm48_stereo(out, vc.tgt_sr)
 
-    def hear(self, pcm, sr=OUT_SR):
+    def hear(self, pcm, sr=OUT_SR, hint=""):
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
         if len(audio) < sr * 0.3 or float(np.sqrt(np.mean(audio**2))) < QUIET_RMS:
             return ""
@@ -235,9 +263,25 @@ class Voice:
         kwargs = {"task": "transcribe"}
         if self.args.stt_language:
             kwargs["language"] = self.args.stt_language
-        with self.lock:
-            got = self.stt({"raw": audio, "sampling_rate": 16000}, generate_kwargs=kwargs)
-        return str(got.get("text") or "").strip()
+        hint = " ".join(str(hint or "").split())[:300]
+        if hint:
+            try:
+                kwargs["prompt_ids"] = self.stt.tokenizer.get_prompt_ids(hint, return_tensors="pt").to(self.stt_device)
+            except Exception as e:
+                print(f"couldn't use the name hint ({e!r}), hearing without it")
+        with self.stt_lock:
+            try:
+                got = self.stt({"raw": audio, "sampling_rate": 16000}, generate_kwargs=kwargs)
+            except Exception as e:
+                if "prompt_ids" not in kwargs:
+                    raise
+                print(f"hearing with the name hint failed ({e!r}), trying without it")
+                kwargs.pop("prompt_ids")
+                got = self.stt({"raw": audio, "sampling_rate": 16000}, generate_kwargs=kwargs)
+        text = str(got.get("text") or "").strip()
+        if hint and text.startswith(hint):
+            text = text[len(hint) :].strip()
+        return unloop(text)
 
 
 def app_for(voice):
@@ -272,7 +316,7 @@ def app_for(voice):
         pcm = await request.body()
         sr = int(request.query_params.get("sr", OUT_SR))
         start = time.monotonic()
-        text = await run_in_threadpool(voice.hear, pcm, sr)
+        text = await run_in_threadpool(voice.hear, pcm, sr, request.query_params.get("hint", ""))
         if text:
             print(f"heard {len(pcm) / (sr * 2):.1f}s in {time.monotonic() - start:.1f}s: {text[:80]}")
         return {"text": text}

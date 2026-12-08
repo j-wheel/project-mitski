@@ -15,6 +15,7 @@ has a comment explaining it.
 - [Looking things up](#looking-things-up)
 - [Voice and calls](#voice-and-calls)
 - [Her accounts](#her-accounts)
+- [Games](#games)
 - [Hard to steer](#hard-to-steer)
 - [Running her](#running-her)
 
@@ -213,8 +214,10 @@ How all of this works is in [Her memory](memory.md).
 
 ## Her accounts
 
-- Knows what her own discord profile looks like: her name, pronouns, bio and what her profile picture shows, which
-  she looks at herself (`SELF_PROFILE`). So she can answer "who's your pfp" or "what does your bio say"
+- Knows her whole discord profile the way others see it (`SELF_PROFILE`): name, username, pronouns, server tag,
+  bio, badges, nitro, connected accounts, her game collection, theme colours, decoration, nameplate and effect, and
+  what her profile picture shows, which she looks at herself. So she can answer "who's your pfp" or "what does your
+  bio say", and doesn't contradict what's on it
 - Changes her profile picture by herself now and then (`AVATAR_AUTO`), to fan art of the character in
   `AVATAR_CHARACTER_NAME` / `AVATAR_CHARACTER_SOURCE`, every `AVATAR_EVERY_H` hours (a fixed number or a random time
   in a range). Pictures come from an image search through `SEARCH_PROVIDER` or from danbooru (`AVATAR_FROM`), always
@@ -233,6 +236,15 @@ How all of this works is in [Her memory](memory.md).
   into it (`[reaction: 😂]`, `[reacts with :kek:]`), she really reacts with it on the message she's answering
   instead of sending the text, and when she can't (`REACTIONS` off, the hourly limit, nothing to react to) it's left
   out
+- Posts pictures she finds online (`IMAGES`, needs `SEARCH_PROVIDER`), when one really adds something: someone asks
+  to see something, or showing it beats describing it. She writes `[image: what to search for]` after a line of her
+  reply, and the picture goes out attached to that line, or on its own. With `IMAGE_CHECK` she looks at each picture
+  first and skips any with nudity, sexual content, gore or graphic violence. At most `IMAGES_PER_HOUR`, and pictures
+  are downloaded the same careful way as links (public sites only, images only, at most 8 MB)
+- How filtered her gifs and pictures are is set per server, dm or group chat (`!mediafilter`, or the servers and dms
+  pages of the web UI), and `MEDIA_FILTER` everywhere else: `strict` (gifs up to pg, safe search strict),
+  `moderate` (pg-13, safe search moderate) or `off` (no filter). Safe-mode chats are always strict, and `off` only
+  applies in age-restricted channels where everyone is a known adult, so it's `moderate` everywhere else
 - Has favourite gifs on her account like anyone, the star in discord's gif picker (`GIF_FAVORITES`):
   - Saving. When someone posts a gif and she laughs at it in her reply, or reacts with a laugh or love emoji,
     she sometimes saves it (`GIF_SAVE_CHANCE`). She saves at most `GIF_SAVES_PER_DAY` a day, and stops at
@@ -267,6 +279,25 @@ How all of this works is in [Her memory](memory.md).
   [Her feelings](feelings.md)), she blocks them a little while later, and anyone already past it is blocked when she
   starts, one at a time. Unblocking someone (`!unblock` or by hand) lets go of the worst of it, so a restart doesn't
   block them again
+
+## Games
+
+- Plays the Wordle activity once a day (`WORDLE`), at some point between `WORDLE_HOURS` while she's free, in one of
+  her channels (or `WORDLE_CHANNELS`) where she can see the channel, talk, use activities and use apps (she
+  doesn't try anywhere she can't, and says why in the log). If today's is already solved on her account (the board
+  is finished, or the game says to come back tomorrow) she doesn't play it again, she just keeps that result. Activities only run in a real Discord
+  client, so she plays in a real browser (Chromium through Playwright) logged in as her: it opens the channel,
+  launches Wordle from the apps button, types her guesses and reads the green, yellow and grey tiles, then Discord
+  posts her result like anyone's. Afterwards she says something about how it went (`WORDLE_COMMENT`)
+- Without `WORDLE_CHEAT` she works it out from the colours alone, like a strong player: every guess is the one that
+  narrows down what's left the most. With it, she looks up today's answer online first and gets it in one or two
+- Setting it up: `pip install playwright`, then `python -m playwright install chromium`, in the environment the bot
+  runs in. Her browser login is kept in `data/browser/` (never in backups), so she logs in once. `!wordle` plays now
+  (here, or `!wordle <channel id>`), `!wordle status` shows the last game and any problem
+- Every step is screenshotted into `data/wordle/<day>/`. Discord changes its app now and then, so when she can't find
+  the apps button or the game, those show where she got stuck; `WORDLE_HEADLESS: false` shows the browser while she
+  plays. Logging a user account in through a browser is automation Discord doesn't allow, the same as the bot itself:
+  it can ask for a captcha or a new login now and then
 
 ## Hard to steer
 
