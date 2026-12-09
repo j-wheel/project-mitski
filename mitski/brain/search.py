@@ -5,7 +5,7 @@ import time
 from collections import deque
 
 from mitski.chat.messages import clean, short_name
-from mitski.core import logs, pages
+from mitski.core import logs, pages, webproxy
 from mitski.core.collections import BoundedDict, window_count
 from mitski.core.component import Component
 from mitski.core.safefetch import get_all
@@ -74,6 +74,13 @@ class WebSearch(Component):
     @property
     def searxng_url(self):
         return str(self.cfg.SEARXNG_URL or "").rstrip("/")
+
+    @property
+    def _searxng_http(self):
+        return self.app.http if webproxy.is_local(self.searxng_url) else self.app.web
+
+    def _ddgs(self):
+        return DDGS(proxy=webproxy.for_ddgs(self.app.web_proxy))
 
     def _pick_provider(self):
         name = str(self.cfg.SEARCH_PROVIDER or "").strip().lower()
@@ -152,20 +159,20 @@ class WebSearch(Component):
             return await self._ddg(query)
         if self.provider == "searxng":
             params = {"q": query, "format": "json"}
-            async with self.app.http.get(f"{self.searxng_url}/search", params=params) as r:
+            async with self._searxng_http.get(f"{self.searxng_url}/search", params=params) as r:
                 r.raise_for_status()
                 rows = (await r.json()).get("results") or []
             return [(r.get("title", ""), r.get("content", ""), r.get("url", "")) for r in rows[:5]]
         if self.provider == "brave":
             headers = {"X-Subscription-Token": self.cfg.SEARCH_KEY, "Accept": "application/json"}
             url = "https://api.search.brave.com/res/v1/web/search"
-            async with self.app.http.get(url, params={"q": query, "count": 5}, headers=headers) as r:
+            async with self.app.web.get(url, params={"q": query, "count": 5}, headers=headers) as r:
                 r.raise_for_status()
                 rows = ((await r.json()).get("web") or {}).get("results") or []
             return [(r.get("title", ""), r.get("description", ""), r.get("url", "")) for r in rows[:5]]
         if self.provider == "google":
             params = {"key": self.cfg.SEARCH_KEY, "cx": self.cfg.SEARCH_CX, "q": query, "num": 5}
-            async with self.app.http.get("https://www.googleapis.com/customsearch/v1", params=params) as r:
+            async with self.app.web.get("https://www.googleapis.com/customsearch/v1", params=params) as r:
                 r.raise_for_status()
                 rows = (await r.json()).get("items") or []
             return [(r.get("title", ""), r.get("snippet", ""), r.get("link", "")) for r in rows[:5]]
@@ -187,7 +194,7 @@ class WebSearch(Component):
         safe = SAFE_SEARCH[level]
         if self.provider == "ddg":
             rows = await asyncio.wait_for(
-                asyncio.to_thread(lambda: DDGS().images(query, safesearch=safe["ddg"], max_results=n)), 30
+                asyncio.to_thread(lambda: self._ddgs().images(query, safesearch=safe["ddg"], max_results=n)), 30
             )
             return [
                 {
@@ -201,7 +208,7 @@ class WebSearch(Component):
             ]
         if self.provider == "searxng":
             params = {"q": query, "format": "json", "categories": "images", "safesearch": safe["searxng"]}
-            async with self.app.http.get(f"{self.searxng_url}/search", params=params) as r:
+            async with self._searxng_http.get(f"{self.searxng_url}/search", params=params) as r:
                 r.raise_for_status()
                 rows = (await r.json()).get("results") or []
             return [{"url": r.get("img_src"), "page": r.get("url"), "title": r.get("title", "")} for r in rows[:n]]
@@ -209,7 +216,7 @@ class WebSearch(Component):
             headers = {"X-Subscription-Token": self.cfg.SEARCH_KEY, "Accept": "application/json"}
             url = "https://api.search.brave.com/res/v1/images/search"
             params = {"q": query, "count": min(n, 100), "safesearch": safe["brave"]}
-            async with self.app.http.get(url, params=params, headers=headers) as r:
+            async with self.app.web.get(url, params=params, headers=headers) as r:
                 r.raise_for_status()
                 rows = (await r.json()).get("results") or []
             return [
@@ -228,7 +235,7 @@ class WebSearch(Component):
                     "num": 10,
                     "start": start,
                 }
-                async with self.app.http.get("https://www.googleapis.com/customsearch/v1", params=params) as r:
+                async with self.app.web.get("https://www.googleapis.com/customsearch/v1", params=params) as r:
                     r.raise_for_status()
                     rows = (await r.json()).get("items") or []
                 out += [
@@ -251,7 +258,7 @@ class WebSearch(Component):
         for backend in ({}, {"backend": "auto"}, {"backend": "lite"}, {"backend": "html"}):
             try:
                 rows = await asyncio.wait_for(
-                    asyncio.to_thread(lambda kw=backend: DDGS().text(query, max_results=5, **kw)), 20
+                    asyncio.to_thread(lambda kw=backend: self._ddgs().text(query, max_results=5, **kw)), 20
                 )
             except TypeError:
                 continue

@@ -227,7 +227,7 @@ class Vision:
             return await src.read()
         if where != "url" or not safe_url(src):
             return None
-        async with self.app.http.get(src, timeout=aiohttp.ClientTimeout(total=20), allow_redirects=False) as r:
+        async with self.app.web.get(src, timeout=aiohttp.ClientTimeout(total=20), allow_redirects=False) as r:
             if r.status != 200:
                 return None
             data = bytearray()

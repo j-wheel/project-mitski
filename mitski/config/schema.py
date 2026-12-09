@@ -1240,6 +1240,13 @@ SECRETS = (
     Option("NOTES_KEY", "", "api key for NOTES_URL, only for cloud apis"),
     Option("VISION_KEY", "", "api key for VISION_URL, only for cloud apis"),
     Option("MEMORY_EMBED_KEY", "", "api key for MEMORY_EMBED_URL, only for cloud apis"),
+    Option(
+        "WEB_PROXY",
+        "",
+        "proxy for everything she opens on the web (links, pages, images, gifs, searches), so sites never see your "
+        "ip: socks5://user:pass@host:1080 or http://user:pass@host:8080. empty = straight from this pc. discord, "
+        "your own servers and X stay direct. if it's down, those lookups fail instead of going around it",
+    ),
 )
 
 OPTIONS = {o.key: o for s in SECTIONS for o in s.options}

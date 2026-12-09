@@ -39,6 +39,14 @@ PLACES = (
     ("applio", "Applio", "the Applio folder, its env/python.exe runs the voice server"),
     ("voice_model", "vmodel/voice.pth", "rvc model, .safetensors or applio .pth"),
     ("voice_index", "vmodel/voice.index", "its .index, empty for none"),
+    ("her web proxy (WEB_PROXY in keys.yaml)", None),
+    (
+        "wireproxy",
+        "",
+        "wireproxy.exe, which mitski-up starts so her web traffic goes out through a wireguard vpn and nothing else "
+        "on this pc does. empty = don't start one",
+    ),
+    ("wireproxy_config", "", "its config file: the vpn's wireguard config and the local socks5 port"),
     ("training", None),
     ("lora_out", "out_mitski2/{style}", "where training/train_qwen.py saves the lora"),
     ("llama_cpp_repo", "llama.cpp", "a llama.cpp checkout, for converting the lora to gguf"),

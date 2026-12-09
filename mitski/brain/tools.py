@@ -29,7 +29,7 @@ class Toolbox(Component):
         if key in self.places:
             return self.places[key]
         params = {"name": re.split(r",", name)[0].strip(), "count": 5, "language": "en", "format": "json"}
-        async with self.app.http.get(GEO_URL, params=params, timeout=aiohttp.ClientTimeout(total=10)) as r:
+        async with self.app.web.get(GEO_URL, params=params, timeout=aiohttp.ClientTimeout(total=10)) as r:
             data = await r.json(content_type=None) if r.status == 200 else {}
         results = data.get("results") or []
         if "," in name and results:
@@ -65,7 +65,7 @@ class Toolbox(Component):
         }
         if self.fahrenheit:
             params.update(temperature_unit="fahrenheit", wind_speed_unit="mph")
-        async with self.app.http.get(FORECAST_URL, params=params, timeout=aiohttp.ClientTimeout(total=10)) as r:
+        async with self.app.web.get(FORECAST_URL, params=params, timeout=aiohttp.ClientTimeout(total=10)) as r:
             if r.status != 200:
                 return ""
             data = await r.json(content_type=None)
@@ -129,7 +129,7 @@ class Toolbox(Component):
         }
         if self.fahrenheit:
             params["temperature_unit"] = "fahrenheit"
-        async with self.app.http.get(FORECAST_URL, params=params, timeout=aiohttp.ClientTimeout(total=10)) as r:
+        async with self.app.web.get(FORECAST_URL, params=params, timeout=aiohttp.ClientTimeout(total=10)) as r:
             if r.status != 200:
                 return ""
             daily = (await r.json(content_type=None)).get("daily") or {}
@@ -165,7 +165,7 @@ class Toolbox(Component):
             "timezone": "auto",
             "current": "temperature_2m",
         }
-        async with self.app.http.get(FORECAST_URL, params=params, timeout=aiohttp.ClientTimeout(total=10)) as r:
+        async with self.app.web.get(FORECAST_URL, params=params, timeout=aiohttp.ClientTimeout(total=10)) as r:
             if r.status != 200:
                 return ""
             data = await r.json(content_type=None)

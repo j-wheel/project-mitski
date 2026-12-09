@@ -17,7 +17,7 @@ from training.turn_metrics import best_threshold, scores
 
 OUT_DIR = os.path.join(base.OUT_DIR, "turns")
 GGUF_NAME = "mitski-turns-lora-f16.gguf"
-EPOCHS = 3
+EPOCHS = 2
 LR = 1e-4
 RANK = 32
 ALPHA = 64

@@ -59,5 +59,7 @@ llama.cpp/
 # training output, and the bundle uploaded to train on a rented gpu
 out_mitski*/
 out_qwen*/
+*_dataset/
+/jackie/
 unsloth_compiled_cache/
 *.tar.gz

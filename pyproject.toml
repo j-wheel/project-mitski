@@ -21,7 +21,8 @@ media = ["pillow>=10", "emoji>=2.10", "youtube-transcript-api>=0.6", "mutagen>=1
 search = ["ddgs>=6"]
 memory = ["numpy>=1.26"]
 games = ["playwright>=1.45"]
-all = ["mitski[voice,media,search,memory]"]
+proxy = ["aiohttp-socks>=0.10"]
+all = ["mitski[voice,media,search,memory,proxy,games]"]
 dev = ["mitski[all]", "pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5"]
 
 [project.scripts]

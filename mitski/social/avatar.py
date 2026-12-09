@@ -412,7 +412,7 @@ class SelfProfile(Component):
             if not tag:
                 return []
             params = {"tags": tag, "limit": 100}
-            async with self.app.http.get(f"{DANBOORU}/posts.json", params=params, headers=AGENT) as r:
+            async with self.app.web.get(f"{DANBOORU}/posts.json", params=params, headers=AGENT) as r:
                 if r.status != 200:
                     log.info("danbooru said %s", r.status)
                     return []
@@ -447,7 +447,7 @@ class SelfProfile(Component):
 
     async def _danbooru_tag(self, name, source):
         params = {"search[query]": tag_name(name), "search[type]": "tag_query", "limit": 10}
-        async with self.app.http.get(f"{DANBOORU}/autocomplete.json", params=params, headers=AGENT) as r:
+        async with self.app.web.get(f"{DANBOORU}/autocomplete.json", params=params, headers=AGENT) as r:
             rows = await r.json(content_type=None) if r.status == 200 else []
         chars = [row for row in rows if isinstance(row, dict) and row.get("category") == 4 and row.get("value")]
         if not chars:
@@ -459,7 +459,7 @@ class SelfProfile(Component):
     async def _download(self, url):
         try:
             timeout = aiohttp.ClientTimeout(total=25)
-            async with self.app.http.get(url, timeout=timeout, headers=AGENT) as r:
+            async with self.app.web.get(url, timeout=timeout, headers=AGENT) as r:
                 if r.status != 200 or not str(r.headers.get("Content-Type", "image")).startswith("image"):
                     return None
                 data = bytearray()

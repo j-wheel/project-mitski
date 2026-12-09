@@ -128,7 +128,8 @@ mitski/
   report.py        the startup summary
   config/          the option schema (all defaults live here), settings, the yaml templates
   core/            logging, storage, background tasks, bounded containers, metrics, clock, text helpers, loading prompts/ (texts.py),
-                   opening links safely (safefetch.py) and reading pages as text (pages.py)
+                   opening links safely (safefetch.py), the proxy everything she opens goes through (webproxy.py)
+                   and reading pages as text (pages.py)
   llm/             model client (llama-server or openai-style), helper model, prompt formats and the chat
                    template she learns from the model (template.py), gpu queue
   dashboard/       the web dashboard (DASHBOARD): its server and PIN login, the data behind its pages, her Discord
@@ -149,7 +150,9 @@ mitski/
 tests/             unit and integration tests
 evals/             conversation replays, grading her replies with a rubric (judge.py), and a turing test against
                    her real messages (turing.py)
-training/          message scraper, data prep and lora training, with the preference pass (prefs.py)
+training/          message scraper, data prep and lora training, with the preference pass (prefs.py), the models it
+                   trains on (bases.py), fitting a lora to a gguf (fit_lora.py), joining in (turn_*.py) and styles
+                   made from a character's script lines (script_lines.py)
   config/          the scraper's config.yaml, with its token (not in git)
 config/            mitski.yaml (settings), keys.yaml (token and keys), paths.yaml (where things are) and life.yaml
                    (her life story), made on first run (not in git)

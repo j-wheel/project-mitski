@@ -39,7 +39,7 @@ throwaway account and don't be surprised if it gets banned.
 - Stays herself: a fixed age, gender and home, a check that keeps her consistent within a chat, and a regular drift
   check
 - Looks things up: web searches that read the pages, links people send her (opened safely, never downloaded) and
-  songs
+  songs, optionally all through a proxy or VPN so no site ever sees your IP
 - Sees images, gifs and videos, and can talk in voice chat in her own RVC voice
 - Changes her own avatar and custom status, saves favourite gifs and can post on her own X account
 - Shrugs off prompt injection, bait and "do my homework" asks, never says blacklisted words, and never remembers

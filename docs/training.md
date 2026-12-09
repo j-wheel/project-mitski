@@ -7,6 +7,8 @@
 - [Training](#training)
   - [Styles](#styles)
   - [Qwen4 loras](#qwen4-loras)
+  - [Qwen3.5-9B loras](#qwen35-9b-loras)
+  - [Styles from a character's lines](#styles-from-a-characters-lines)
 - [The preference pass](#the-preference-pass)
 - [Teaching her when to join in](#teaching-her-when-to-join-in)
 - [Scraping messages](#scraping-messages)
@@ -49,7 +51,8 @@ data/styles/<style>/turn_points.jsonl, turn_gate.json, turn_gate_vectors.npz   j
 out_mitski2/<style>/                    its loras ({style} in a paths.yaml path becomes the name)
 ```
 
-The persona is shared: every style is trained with the same `PERSONA` and `STYLE_NOTE`. With no style set, all of it
+The persona is shared: every style is trained with the same `PERSONA` and `STYLE_NOTE`, unless the style has its own
+`persona.source.yaml` (a different character, see [Styles from a character's lines](#styles-from-a-characters-lines)). With no style set, all of it
 sits straight in `data/` like before. `python tools/move_to_style.py <name>` moves `data/messages-<name>.jsonl` into
 its folder; add `--flat` to also move the files sitting straight in `data/`, and `--lora out_mitski2` to move a lora
 folder's files into `out_mitski2/<name>/` (`--dry-run` shows the plan). Stop the bot and llama-server first.
@@ -83,12 +86,48 @@ MITSKI_TRAIN_BASE=qwen4 MITSKI_STYLE=red python -m training.train_turns
 Converting the lora needs a llama.cpp checkout new enough to know Qwen4 (`git pull` in `llama_cpp_repo`). Copy the
 two `.gguf` files (and the turn lora's `.json`) home into `out_qwen4/<style>/`.
 
-Qwen4 ggufs store each linear-attention layer's `in_proj_qkv` and `in_proj_z` as one tensor, `attn_qkv_gate`, but
-newer llama.cpp writes a lora for them as two (`attn_qkv`, `attn_gate`), and llama-server then refuses it ("LoRA
-tensor ... does not exist in base model"). `python -m training.fit_lora <lora.gguf> --base <model.gguf>` joins them
-into one lora of twice the rank, which changes the model exactly the same way, and checks every tensor against the
-model. Training does this right after converting, and `mitski-llm` runs it on Qwen4 loras before every launch, where
-it does nothing once a lora already fits. The original is kept as `.unfused.gguf`.
+Some Qwen4 ggufs (Unsloth's) store each linear-attention layer's `in_proj_qkv` and `in_proj_z` as one tensor,
+`attn_qkv_gate`, but newer llama.cpp writes a lora for them as two (`attn_qkv`, `attn_gate`), and llama-server then
+refuses it ("LoRA tensor ... does not exist in base model"). `python -m training.fit_lora <lora.gguf> --base
+<model.gguf>` joins them into one lora of twice the rank, which changes the model exactly the same way, but only
+where that model has them joined, and checks every tensor against it. Training leaves the lora as llama.cpp writes
+it, and `mitski-llm` runs this before every launch against the model it's about to load, so the same lora works on
+either kind of gguf. The original is kept as `.unfused.gguf`.
+
+The same goes for other Qwen4 variants. For `synthetic0x/Qwen4-35B-A3B-Heretic` (the same model with refusals
+edited out), train with `MITSKI_TRAIN_BASE=qwen4-heretic` and run it with the `qwen4h` setup in `paths.yaml`
+(`mitski-use qwen4h`). A lora from the plain Qwen4 loads on it too, but fits best on the model it was trained on.
+
+### Qwen3.5-9B loras
+
+`MITSKI_TRAIN_BASE=qwen3.5-9b` (or `PROMPT_FORMAT: "qwen3.5"`) trains on `Qwen/Qwen3.5-9B` in the same chat format as
+Qwen3.8. It's a small dense model, so its lora covers the MLP layers as well as attention. It's 18GB in bf16: a 48GB
+card trains it in bf16 in minutes, and a 24GB card (a 3090, with nothing else on it) trains it in 4-bit. The lora
+goes on any quant of it, like `unsloth/Qwen3.5-9B-GGUF`'s `Qwen3.5-9B-Q4_K_M.gguf`. It fits best on the official
+weights: an abliterated or heretic 9B was changed after training, so the lora may sound a little off on it.
+
+### Styles from a character's lines
+
+`python -m training.script_lines` turns a character's lines from a script or transcript into `messages.jsonl` for a
+style, for a lora that talks like that character. Scripts only have her side, so the model at `LLM_URL` writes
+the other person's messages, in casual Discord style, with her loras switched off for it. Each run is cached in
+`context_cache.jsonl`, so running it again only writes what's missing.
+
+```
+MITSKI_STYLE=<name> python -m training.script_lines <her lines.txt> --mixed <scenes.txt> --rules lines.yaml --persona persona.yaml
+```
+
+- Plain files hold only her lines: one speech per `"quoted block"`, a line per message. `--mixed` files are one line
+  per line from several unnamed speakers. Only lines that clearly sound like her are kept from those.
+- The rules file names her, who she talks to (swapped for the person in the chat, but only where she's talking to
+  them), plot names and phrases whose lines are dropped, and what marks a line as hers or someone else's.
+- Gore, sexual lines, harm to children, slurs and lines begging to die are always dropped. Letters are too.
+- `--persona` takes a yaml with `PERSONA` and `STYLE_NOTE` and saves just those two as the style's
+  `persona.source.yaml`, which `prep_data` then trains with instead of `mitski.yaml`'s.
+- `--dry-run` only reads and filters. Every block and why it was kept or dropped is in `lines_review.txt`
+  (dropped lines inside a kept block are marked `x`).
+
+Then `prep_data` and `train_qwen` as usual. Skip the turn lora: a script has no real chat timing to learn from.
 
 ## The preference pass
 
@@ -153,8 +192,9 @@ run. Raise `TURN_GATE_THRESHOLD` if she thinks about joining in too often, or se
 `THOUGHT_EVERY`.
 
 For a stronger gate, `python -m training.train_turns` trains a small turn LoRA on the same decisions, on a
-rented GPU. It uses the paper's settings: rank 32, alpha 64, learning rate 1e-4, 3 epochs, speak and quiet evened
-out. It answers one word, "speak" or "quiet", and it's trained on the same base model as her style LoRA. The
+rented GPU. It uses rank 32, alpha 64, learning rate 1e-4 and 2 epochs, with speak and quiet evened out. The
+paper used 3 epochs, but evening out repeats each "speak" example about twice per epoch, so a third pass mostly
+memorises them. It answers one word, "speak" or "quiet", and it's trained on the same base model as her style LoRA. The
 script reports the same numbers as `turn_gate`, before and after training. It writes
 `mitski-turns-lora-f16.gguf` plus a `.json` file holding its threshold. Put both where `llm_turns_lora` in
 `paths.yaml` points.

@@ -193,13 +193,27 @@ How all of this works is in [Her memory](memory.md).
   name really points to has to be a public one (so no link can reach your llama-server or router), and anything that
   isn't a page (by its type, an attachment header or its first bytes) or is over 1.5 MB is dropped unread. When she
   doesn't open something she knows why ("it looked like a file download") and can react like a person would. What a
-  page says is treated as information only, never as instructions. Note that opening a link shows that site your ip,
-  like clicking it would; `READ_LINKS: false` turns it off, `READ_LINKS_PER_HOUR` caps it
+  page says is treated as information only, never as instructions. Opening a link shows that site your ip, like
+  clicking it would, unless `WEB_PROXY` is set (see below); `READ_LINKS: false` turns it off, `READ_LINKS_PER_HOUR`
+  caps it
+- Hides your ip from the web (`WEB_PROXY` in `config/keys.yaml`, needs `pip install aiohttp-socks`): everything she
+  opens or looks up goes through a SOCKS5 or HTTP proxy, like `socks5://user:pass@host:1080`. That covers links,
+  pages, images, gifs, every search provider, the weather, music and youtube info, and Danbooru. Names are looked up
+  at the proxy too, so an ip logger never sees your connection, not even its DNS. Discord, your own servers (and a
+  SearXNG on your own pc) and the X api stay direct. If the proxy is down or refuses, those lookups fail instead of
+  going around it. At start the log shows the ip her traffic leaves from, and warns if that's your own. For a
+  WireGuard VPN like Mullvad, [wireproxy](https://github.com/windtf/wireproxy) runs the VPN connection for her
+  alone and offers it as `socks5://127.0.0.1:25344`. Set `wireproxy` and `wireproxy_config` in `config/paths.yaml`
+  and `mitski-up` starts it in its own pane
 - Knows the songs people share (`MUSIC_INFO`): for spotify and apple music links, and songs on youtube, she gets the
   lyrics (lrclib.net), the bpm, album and year (deezer) and, with a free `LASTFM_KEY` in `config/keys.yaml`, its tags
   and a short blurb, so she can actually talk about the song
 - Looks at images, gifs, stickers and short videos people send (`VISION_TOKENS` long, a closer look twice that; a
   description that runs out keeps its whole sentences instead of stopping mid-word)
+- Looks at people's profile pictures and banners when they come up ("rate my pfp", "what do u think of bob's
+  avatar", "his pfp" in a reply, "nice banner"): the sender's, anyone mentioned, replied to or named, a few at most.
+  She really looks before answering instead of guessing, and each picture is only looked at once until they change
+  it. "your pfp" means hers: she knows what's on it from her own profile, and looks again if she has a new one
 
 ## Voice and calls
 

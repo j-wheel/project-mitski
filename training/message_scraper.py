@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -81,7 +82,7 @@ live_buffers = {}
 guild_queue = asyncio.Queue()
 queued = set()
 worker_started = False
-out_file = None
+running = set()
 
 
 def clean(text):
@@ -106,10 +107,8 @@ def load_state():
     if os.path.exists(OUTPUT_PATH):
         with open(OUTPUT_PATH, encoding="utf-8") as f:
             for line in f:
-                try:
+                with contextlib.suppress(json.JSONDecodeError, KeyError):
                     saved_ids.add(json.loads(line)["id"])
-                except (json.JSONDecodeError, KeyError):
-                    pass
     if os.path.exists(PROGRESS_PATH):
         with open(PROGRESS_PATH) as f:
             progress = json.load(f)
@@ -287,7 +286,9 @@ async def on_ready():
         queue_guild(guild)
     if not worker_started:
         worker_started = True
-        asyncio.create_task(backfill_worker())
+        task = asyncio.create_task(backfill_worker())
+        running.add(task)
+        task.add_done_callback(running.discard)
 
 
 @bot.event
@@ -333,5 +334,5 @@ async def on_message(msg):
 
 
 load_state()
-out_file = open(OUTPUT_PATH, "a", encoding="utf-8")
-bot.run(TOKEN, reconnect=True)
+with open(OUTPUT_PATH, "a", encoding="utf-8") as out_file:
+    bot.run(TOKEN, reconnect=True)

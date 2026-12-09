@@ -1,6 +1,7 @@
 # everything. for less, `pip install -e .` installs only what she needs to chat, and the extras add the rest:
 # voice (vc and calls), media (images, emoji names, youtube, page text, sound lengths), search (free web search),
-# memory (search by meaning), e.g. `pip install -e .[media,search]`, or `.[all]` for all of it
+# memory (search by meaning), proxy (WEB_PROXY), games (wordle), e.g. `pip install -e .[media,search]`, or
+# `.[all]` for all of it
 discord.py-self[voice]>=2.1
 aiohttp>=3.9
 PyYAML>=6.0
@@ -12,3 +13,5 @@ trafilatura>=2  # optional: cleaner text from pages she reads (READ_LINKS, SEARC
 mutagen>=1.47
 tzdata; sys_platform == "win32"
 numpy>=1.26  # VOICE_SPEAK: reading voice audio
+aiohttp-socks>=0.10  # WEB_PROXY: her web traffic through a socks5 or http proxy
+playwright>=1.45  # WORDLE: then run `playwright install chromium` once

@@ -551,6 +551,7 @@ class ReplyPipeline(Component):
         reply.life = await self.app.life.relevant(reply.said, asked=voice.asked_about_her(reply.said, reply.ctx.others))
         reply.extras = (
             await self._media_notes(reply.ctx.msgs)
+            + [await self.app.avatars.notes(target, channel)]
             + [self.app.life.note(reply.life)]
             + reply.thought.notes
             + await self.app.scheduler.apply(reply.thought, target, channel)

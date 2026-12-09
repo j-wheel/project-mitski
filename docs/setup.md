@@ -141,7 +141,13 @@ llama-server -m models/qwen3-reranker-0.6b-q8_0.gguf --reranking -ngl 99 -c 8192
 
 6. Optional: put an `asmr.mp3` with keyboard sounds in `mp3/` for voice chat.
 7. Optional: start the voice server so she can talk in vc (see [Talking in vc](voice.md)).
-8. Run `python -m mitski` (or `mitski` after `pip install -e .`). `--voice voice|typing|off` overrides `VOICE_MODE`
+8. Optional: hide your ip from every site she opens or searches by putting `WEB_PROXY` in `config/keys.yaml`
+   (`pip install aiohttp-socks`), a SOCKS5 or HTTP proxy like `socks5://user:pass@host:1080`. With a WireGuard VPN
+   such as Mullvad, [wireproxy](https://github.com/windtf/wireproxy) runs the VPN for her alone: point its config at
+   the VPN's `.conf` with a `[Socks5]` section on `127.0.0.1:25344` and use `socks5://127.0.0.1:25344`. Discord stays
+   direct. If the proxy is down, her lookups fail rather than going around it, and the startup log shows the ip her
+   traffic leaves from.
+9. Run `python -m mitski` (or `mitski` after `pip install -e .`). `--voice voice|typing|off` overrides `VOICE_MODE`
    for that run.
 
 Everything in `mitski.yaml` has a comment next to it explaining what it does. Set `MITSKI_HOME` to run her from
@@ -149,7 +155,8 @@ a different folder than the project (config is looked up there).
 
 Every file and folder outside the settings lives in `config/paths.yaml` (not in git): her `data` and `sounds`
 folders, llama-server and its model, mmproj, lora and embedding files, the Applio folder and voice model for
-[Talking in vc](voice.md), and the lora output and llama.cpp checkout for training. Relative paths are from the
+[Talking in vc](voice.md), `wireproxy` and its config for her web proxy (a launch script can start it when it's
+set), and the lora output and llama.cpp checkout for training. Relative paths are from the
 project folder and `~` is your home folder. The bot, `tools/voice_server.py` and the training scripts all read it,
 and launch scripts can too: `python mitski/paths.py llm_model` prints that path.
 

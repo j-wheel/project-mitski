@@ -8,7 +8,7 @@ from urllib.parse import urljoin, urlsplit
 import aiohttp
 from aiohttp.abc import AbstractResolver
 
-from mitski.core import logs
+from mitski.core import logs, webproxy
 
 log = logs.get("fetch")
 
@@ -121,14 +121,20 @@ class PublicOnly(AbstractResolver):
 
 
 class SafeFetcher:
-    def __init__(self, local_ok=False):
+    def __init__(self, local_ok=False, proxy=""):
         self.session = None
         self.local_ok = local_ok
+        self.proxy = proxy
+
+    def _connector(self):
+        if self.proxy:
+            return webproxy.connector(self.proxy, limit=4)
+        return aiohttp.TCPConnector(resolver=PublicOnly(self.local_ok), limit=4, ttl_dns_cache=60)
 
     def _session(self):
         if self.session is None or self.session.closed:
             self.session = aiohttp.ClientSession(
-                connector=aiohttp.TCPConnector(resolver=PublicOnly(self.local_ok), limit=4, ttl_dns_cache=60),
+                connector=self._connector(),
                 cookie_jar=aiohttp.DummyCookieJar(),
                 timeout=TIMEOUT,
                 trust_env=False,
@@ -150,7 +156,7 @@ class SafeFetcher:
         except Refused as e:
             log.info("didn't open %s: %s", url, e)
             raise
-        except (aiohttp.ClientError, TimeoutError, OSError, UnicodeError, ValueError) as e:
+        except (aiohttp.ClientError, TimeoutError, OSError, UnicodeError, ValueError, *webproxy.SOCKS_ERRORS) as e:
             raise Refused(f"couldn't open it ({type(e).__name__})") from e
 
     async def _get(self, url, json, params):
@@ -199,7 +205,7 @@ class SafeFetcher:
         except Refused as e:
             log.info("didn't fetch the image %s: %s", url, e)
             raise
-        except (aiohttp.ClientError, TimeoutError, OSError, UnicodeError, ValueError) as e:
+        except (aiohttp.ClientError, TimeoutError, OSError, UnicodeError, ValueError, *webproxy.SOCKS_ERRORS) as e:
             raise Refused(f"couldn't fetch it ({type(e).__name__})") from e
 
     async def _get_image(self, url, limit):

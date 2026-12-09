@@ -178,6 +178,17 @@ own_avatar: >-
   This is someone's discord profile picture. In one short sentence, say plainly what it shows: who or what, the art
   style, the main colours and the expression or mood.
 
+# looking at someone's profile picture or banner when it comes up. fills in: {kind}
+look_at_avatar: >-
+  This is someone's discord {kind}. In 2 or 3 short factual sentences, say what it shows: who or what (name the
+  character and where they're from if you recognise them), what they're doing or wearing, the art style, the main
+  colours and the mood. Only what you can actually see.
+
+# fills in: {name}, {kind}, {description}
+their_avatar_note: "You just looked at {name}'s {kind}: {description}. Talk about what's really in it, nothing else."
+
+default_avatar: "it's still discord's default profile picture, the plain coloured discord logo"
+
 # the image search for her next profile picture. fills in: {character}, {source}
 avatar_query: >-
   "{character}" {source} fanart -ai -"ai art" -"ai generated" -midjourney -"stable diffusion" -novelai

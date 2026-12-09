@@ -37,7 +37,7 @@ from mitski.chat.style import Style
 from mitski.chat.thoughts import InnerThoughts
 from mitski.chat.threads import Threads
 from mitski.chat.turnlog import TurnLog
-from mitski.core import logs
+from mitski.core import logs, webproxy
 from mitski.core.clock import Clock
 from mitski.core.identity import Identity
 from mitski.core.metrics import Metrics
@@ -85,6 +85,7 @@ from mitski.social.routine import Routine
 from mitski.social.sleep import SleepCycle
 from mitski.social.status import CustomStatus
 from mitski.social.twitter import Twitter
+from mitski.vision.avatars import ProfilePictures
 from mitski.vision.service import Vision
 from mitski.voice.service import Voice
 
@@ -115,6 +116,8 @@ class App:
         self.cfg = cfg
         self.client = client or make_client(cfg.PROFILES)
         self.http = None
+        self._web = None
+        self.web_proxy = webproxy.parse(cfg.WEB_PROXY)
         self.loop = None
         self.started = False
         self.up_since = time.monotonic()
@@ -183,10 +186,11 @@ class App:
         self.extras = Extras(self)
         self.media_filter = MediaFilter(self)
         self.images = ImagePoster(self)
+        self.avatars = ProfilePictures(self)
         self.wordle = WordlePlayer(self)
         self.favorites = FavoriteGifs(self)
         self.youtube = YouTube(self)
-        self.fetcher = SafeFetcher()
+        self.fetcher = SafeFetcher(proxy=self.web_proxy)
         self.links = LinkReader(self)
         self.music = Music(self)
         self.vision = Vision(self)
@@ -330,6 +334,11 @@ class App:
         self.http = aiohttp.ClientSession(
             timeout=HTTP_TIMEOUT, connector=aiohttp.TCPConnector(keepalive_timeout=KEEPALIVE_SEC)
         )
+        if self.web_proxy:
+            self._web = aiohttp.ClientSession(
+                timeout=HTTP_TIMEOUT, connector=webproxy.connector(self.web_proxy, keepalive_timeout=KEEPALIVE_SEC)
+            )
+            self.tasks.spawn(webproxy.check(self._web, self.http, self.web_proxy), name="proxy-check")
         self._load()
         await self.dashboard.start()
         await self.llm.probe()
@@ -425,8 +434,14 @@ class App:
         self.memory.db.close()
         self.chatlog.close()
         await self.fetcher.close()
+        if self._web is not None:
+            await self._web.close()
         if self.http is not None:
             await self.http.close()
+
+    @property
+    def web(self):
+        return self._web or self.http
 
     async def shut_down(self, channel=None):
         if self.stopping:

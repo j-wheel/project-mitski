@@ -99,7 +99,7 @@ class Extras(Component):
             "lang": "en",
         }
         try:
-            async with self.app.http.get("https://api.giphy.com/v1/gifs/search", params=params) as r:
+            async with self.app.web.get("https://api.giphy.com/v1/gifs/search", params=params) as r:
                 if r.status != 200:
                     log.info("giphy %s: %s", r.status, await r.text())
                     return None
@@ -146,7 +146,7 @@ class Extras(Component):
             log.info("#%s: %s", getattr(channel, "name", channel.id), text)
 
     async def download_gif(self, url):
-        async with self.app.http.get(url, timeout=aiohttp.ClientTimeout(total=20)) as r:
+        async with self.app.web.get(url, timeout=aiohttp.ClientTimeout(total=20)) as r:
             if r.status != 200:
                 return None
             data = bytearray()

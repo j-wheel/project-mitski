@@ -57,14 +57,15 @@ def run():
 
     from mitski.app import App
     from mitski.config import ConfigError, Settings
-    from mitski.core import logs
+    from mitski.core import logs, webproxy
     from mitski.paths import Paths
 
     args = parse()
     paths = Paths.discover()
     try:
         cfg = Settings.load(paths)
-    except ConfigError as e:
+        webproxy.ready(cfg.WEB_PROXY)
+    except (ConfigError, webproxy.ProxyError) as e:
         sys.exit(str(e))
     if not cfg.TOKEN:
         sys.exit(f"TOKEN is empty, put your discord token in {paths.keys}")

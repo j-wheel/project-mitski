@@ -114,7 +114,7 @@ def add_lora(model, rank, alpha, dropout):
         random_state=SEED,
     )
     if BASE.whole:
-        model = FastModel.get_peft_model(model, target_modules=WHOLE_TARGETS, bias="none", **common)
+        model = FastModel.get_peft_model(model, target_modules=BASE.targets or WHOLE_TARGETS, bias="none", **common)
     else:
         model = FastLanguageModel.get_peft_model(model, target_modules=TARGETS, **common)
     check_trainable(model)
@@ -363,10 +363,10 @@ def export_lora_gguf(lora_dir, name="mitski-lora-f16.gguf"):
             continue
         print(f"saved lora gguf -> {out}")
         if FMT.name == "qwen4":
-            from training.fit_lora import fuse
-
-            fused, _ = fuse(out, keep=False)
-            print(f"fused {fused} attn_qkv + attn_gate pairs into attn_qkv_gate, the way qwen4 ggufs store them")
+            print(
+                "qwen4 ggufs differ in whether attn_qkv and attn_gate are one tensor: mitski-llm fits the lora to "
+                "the model it runs on at launch (python -m training.fit_lora <lora> --base <model.gguf>)"
+            )
         return out
     print(
         f"lora conversion failed. update llama.cpp (git pull) and try:\n  {cmd_hint}\n"

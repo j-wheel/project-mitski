@@ -77,3 +77,14 @@ def test_examples_that_never_fit_are_skipped():
 )
 def test_brief_of(said, reply, brief):
     assert brief_of(said, reply) == brief
+
+
+def test_a_style_can_bring_its_own_persona(tmp_path, monkeypatch):
+    from training import prep_data
+
+    monkeypatch.setattr(prep_data, "PERSONA_SOURCE", str(tmp_path / "missing.yaml"))
+    assert prep_data.load_persona_source() == {}
+    src = tmp_path / "persona.source.yaml"
+    src.write_text('PERSONA: "a witch"\nSTYLE_NOTE: "short"\n', encoding="utf-8")
+    monkeypatch.setattr(prep_data, "PERSONA_SOURCE", str(src))
+    assert prep_data.load_persona_source() == {"PERSONA": "a witch", "STYLE_NOTE": "short"}

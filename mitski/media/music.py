@@ -61,7 +61,7 @@ class Music(Component):
 
     async def _json(self, url, params):
         try:
-            async with self.app.http.get(url, params=params, timeout=API_TIMEOUT) as r:
+            async with self.app.web.get(url, params=params, timeout=API_TIMEOUT) as r:
                 return await r.json(content_type=None) if r.status == 200 else None
         except (aiohttp.ClientError, TimeoutError, ValueError) as e:
             log.info("%s failed: %r", url, e)

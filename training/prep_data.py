@@ -23,6 +23,7 @@ TRAIN_OUT = str(PATHS.style_file("train.jsonl"))
 VAL_OUT = str(PATHS.style_file("val.jsonl"))
 PREVIEW_OUT = str(PATHS.style_file("preview.txt"))
 PERSONA_OUT = str(PATHS.style_file("persona.yaml"))
+PERSONA_SOURCE = str(PATHS.style_file("persona.source.yaml"))
 CONFIG = str(PATHS.config)
 NAME = OPTIONS["NAME_TRIGGERS"].default[0]
 
@@ -186,6 +187,15 @@ def load_config():
     except Exception as e:
         print(f"couldn't read {CONFIG} ({e})")
         return {}
+
+
+def load_persona_source():
+    if not os.path.exists(PERSONA_SOURCE):
+        return {}
+    import yaml
+
+    with open(PERSONA_SOURCE, encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
 
 
 def tidy(text, hers=False):
@@ -515,7 +525,12 @@ def main():
     except Exception:
         print(f"timezone {tzname!r} not found (on windows: pip install tzdata), using utc")
         tz = UTC
-    if PERSONA_FROM == "config" and cfg.get("PERSONA"):
+    own = load_persona_source()
+    if own.get("PERSONA"):
+        PERSONA = str(own["PERSONA"]).strip()
+        STYLE_NOTE = str(own.get("STYLE_NOTE") or "").strip()
+        print(f"persona and style note: from {PERSONA_SOURCE} (this style's own)")
+    elif PERSONA_FROM == "config" and cfg.get("PERSONA"):
         PERSONA = str(cfg["PERSONA"]).strip()
         if cfg.get("STYLE_NOTE") is not None:
             STYLE_NOTE = str(cfg["STYLE_NOTE"]).strip()

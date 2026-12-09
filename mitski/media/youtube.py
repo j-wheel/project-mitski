@@ -54,14 +54,14 @@ class YouTube(Component):
             self.cache[vid] = info
             try:
                 params = {"url": f"https://www.youtube.com/watch?v={vid}", "format": "json"}
-                async with self.app.http.get("https://www.youtube.com/oembed", params=params) as r:
+                async with self.app.web.get("https://www.youtube.com/oembed", params=params) as r:
                     if r.status == 200:
                         data = await r.json(content_type=None)
                         info["title"] = data.get("title", "")
                         info["author"] = data.get("author_name", "")
                 if self.cfg.YOUTUBE_KEY:
                     params = {"part": "snippet", "id": vid, "key": self.cfg.YOUTUBE_KEY}
-                    async with self.app.http.get("https://www.googleapis.com/youtube/v3/videos", params=params) as r:
+                    async with self.app.web.get("https://www.googleapis.com/youtube/v3/videos", params=params) as r:
                         if r.status == 200:
                             items = (await r.json()).get("items") or []
                             if items:

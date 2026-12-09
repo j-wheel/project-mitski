@@ -16,6 +16,7 @@ class Base:
     whole: bool
     low_vram: str
     gguf: str
+    targets: str = ""
 
 
 QWEN38 = Base(
@@ -57,8 +58,58 @@ QWEN4 = Base(
     ),
 )
 
-BASES = {b.name: b for b in (QWEN38, QWEN4)}
-NAMES = {"qwen": QWEN38, "qwen3": QWEN38, "qwen3.8": QWEN38, "qwen4": QWEN4, "qwen4.0": QWEN4}
+QWEN4_HERETIC = Base(
+    name="qwen4-heretic",
+    repo="synthetic0x/Qwen4-35B-A3B-Heretic",
+    config_repo="synthetic0x/Qwen4-35B-A3B-Heretic",
+    fmt="qwen4",
+    bf16_gb=120,
+    whole=True,
+    low_vram=QWEN4.low_vram.replace("qwen4-35b-a3b is", "qwen4-35b-a3b heretic is"),
+    gguf=(
+        "the model her lora goes on (any of its quants):\n"
+        "  hf download synthetic0x/Qwen4-35B-A3B-Heretic-GGUF Qwen4-35B-A3B-Heretic-IQ4_XS.gguf "
+        "mmproj-Qwen4-35B-A3B-Heretic-BF16.gguf --local-dir models/Qwen4-Heretic"
+    ),
+)
+
+QWEN35_9B = Base(
+    name="qwen3.5-9b",
+    repo="Qwen/Qwen3.5-9B",
+    config_repo="Qwen/Qwen3.5-9B",
+    fmt="qwen",
+    bf16_gb=40,
+    whole=True,
+    low_vram=(
+        "qwen3.5-9b is 18GB in bf16 and a bf16 lora wants ~40GB, training in 4-bit instead (fits a 24GB card).\n"
+        'a 48GB+ gpu with PRECISION = "bf16" gives a slightly better result. if 4-bit runs out of memory, lower\n'
+        "LORA_RANK to 16"
+    ),
+    gguf=(
+        "the model her lora goes on (any quant of it):\n"
+        "  hf download unsloth/Qwen3.5-9B-GGUF Qwen3.5-9B-Q4_K_M.gguf mmproj-F16.gguf --local-dir models/Qwen3.5-9B"
+    ),
+    targets=(
+        r".*language_model\.layers\.\d+\."
+        r"(?:self_attn\.(?:q_proj|k_proj|v_proj|o_proj)|linear_attn\.(?:in_proj_qkv|in_proj_z|out_proj)"
+        r"|mlp\.(?:gate_proj|up_proj|down_proj))"
+    ),
+)
+
+BASES = {b.name: b for b in (QWEN38, QWEN4, QWEN4_HERETIC, QWEN35_9B)}
+NAMES = {
+    "qwen3.5": QWEN35_9B,
+    "qwen3.5-9b": QWEN35_9B,
+    "qwen35": QWEN35_9B,
+    "qwen": QWEN38,
+    "qwen3": QWEN38,
+    "qwen3.8": QWEN38,
+    "qwen4": QWEN4,
+    "qwen4.0": QWEN4,
+    "qwen4-heretic": QWEN4_HERETIC,
+    "qwen4h": QWEN4_HERETIC,
+    "heretic": QWEN4_HERETIC,
+}
 
 
 def style_line(paths):
@@ -69,6 +120,8 @@ def style_line(paths):
 
 def for_format(prompt_format):
     name = str(prompt_format or "").strip().lower()
+    if name == "qwen3.5":
+        return QWEN35_9B
     return QWEN4 if ALIASES.get(name, name) == "qwen4" else QWEN38
 
 
