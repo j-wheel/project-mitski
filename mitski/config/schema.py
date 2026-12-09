@@ -997,6 +997,40 @@ SECTIONS = (
             ),
             Option("IMAGES_PER_HOUR", 6, "most pictures she posts in an hour"),
             Option(
+                "IMAGE_CHANCE",
+                0.05,
+                "chance she thinks about posting a picture or a meme of her own after a reply (she only does when one "
+                "would really land). 0 = only when someone asks for one",
+            ),
+            Option(
+                "PICTURE_SKIP_CHANCE",
+                0.2,
+                "chance she can't be bothered to find a picture someone asks for and says so like a person would "
+                '("later", "google it lol"). never when they ask again',
+            ),
+            Option(
+                "SHOW_CHANCE",
+                0.35,
+                "when she's talking about something a picture would show (an animal, a place, food, a character), "
+                "chance she drops one instead of only describing it. 0 = only when asked",
+            ),
+            Option(
+                "PICTURE_SPACING_MIN",
+                15,
+                "minutes between pictures she posts in a channel on her own (asked-for pictures don't wait)",
+            ),
+            Option(
+                "MEMES",
+                True,
+                "when she posts something on her own she can also make a meme: a meme template with her own top and "
+                "bottom caption (needs pillow). the caption goes through the same checks as her messages",
+            ),
+            Option(
+                "MEME_FONT",
+                "impact.ttf",
+                "font for her memes: a font file or a name your system knows. falls back to a plain bold font",
+            ),
+            Option(
                 "IMAGE_CHECK",
                 True,
                 "she looks at each picture with her vision model before posting it and skips any with nudity, sexual "

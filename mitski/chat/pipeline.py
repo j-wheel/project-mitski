@@ -1161,7 +1161,7 @@ class ReplyPipeline(Component):
         aimed = reply.addr or trigger
         if favorites.on and favorites.laughed_at(reply.lines):
             favorites.maybe_save(aimed, "laughed at it")
-        extra, extra_msg = await self.app.extras.after_reply(channel, reply.lines)
+        extra, extra_msg = await self.app.extras.after_reply(channel, reply.lines, reply.said)
         if extra_msg:
             sender.remember([extra_msg], talking_to)
         chance = self.cfg.REACT_CHANCE if mode != "ambient" else self.cfg.REACT_CHANCE / 2

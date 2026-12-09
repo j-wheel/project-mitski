@@ -17,6 +17,11 @@
   - In every mode, nothing explicit or flirty around someone she knows is a minor, and nothing sexual about anyone
     under 18. Her custom status shows everywhere, so it's always held to `safe`.
   - In dms and group chats the mode decides how she talks too, but nothing gets explicit there, whatever the mode.
+- What goes on inside her never goes out: her searches and queries ("search for: …", `search(…)`), her planner's
+  notes ("wants:", "going for:" and the rest), her prompt's note markers, json, memory entries and tool tags. A
+  draft with any of it is rewritten with a note telling her that part is hers alone, a `[search: …]` style tag
+  inside a line is cut out, and any line that still has it is dropped right before sending. The same check runs on
+  what she says in vc, her custom status and her tweets. The patterns are in `mitski/chat/guard.py` (`internal`)
 - By default, flirting only gets explicit in channels discord marks as age-restricted
   (`ADULT_CONTENT: nsfw_channels`), never in dms and never when someone in the chat is a minor. Everywhere else she's
   told to keep it PG-13, and anything explicit that still comes out is held back before it's sent.

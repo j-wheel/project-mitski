@@ -14,7 +14,57 @@ log = logs.get("fetch")
 
 MAX_BYTES = 1_500_000
 IMAGE_MAX_BYTES = 8 * 1024 * 1024
-IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+IMAGE_TYPES = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+    "video/mp4": ".mp4",
+    "video/webm": ".webm",
+}
+CONVERT_TYPES = {"image/bmp", "image/tiff", "image/avif", "image/heic"}
+IMAGE_EXTS = {
+    ".png",
+    ".apng",
+    ".jpg",
+    ".jpeg",
+    ".jfif",
+    ".pjpeg",
+    ".gif",
+    ".webp",
+    ".avif",
+    ".bmp",
+    ".tif",
+    ".tiff",
+    ".heic",
+    ".heif",
+    ".mp4",
+    ".webm",
+}
+SNIFFED_TYPES = ("application/octet-stream", "binary/octet-stream", "")
+FTYP_STILLS = {
+    b"avif": "image/avif",
+    b"avis": "image/avif",
+    b"heic": "image/heic",
+    b"heix": "image/heic",
+    b"heif": "image/heic",
+    b"mif1": "image/heic",
+    b"msf1": "image/heic",
+}
+FTYP_VIDEOS = {
+    b"isom",
+    b"iso2",
+    b"iso4",
+    b"iso5",
+    b"iso6",
+    b"mp41",
+    b"mp42",
+    b"avc1",
+    b"dash",
+    b"M4V ",
+    b"MSNV",
+    b"mmp4",
+}
 MAX_REDIRECTS = 3
 TIMEOUT = aiohttp.ClientTimeout(total=12, sock_connect=5, sock_read=8)
 PAGE_TYPES = ("text/html", "application/xhtml+xml", "text/plain")
@@ -62,7 +112,28 @@ def public_ip(text):
     return ip.is_global and not ip.is_multicast
 
 
-def unsafe(url, local_ok=False):
+def media_kind(data):
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith(b"BM") and len(data) > 26:
+        return "image/bmp"
+    if data.startswith((b"II*\x00", b"MM\x00*")):
+        return "image/tiff"
+    if data[4:8] == b"ftyp":
+        brand = data[8:12]
+        return FTYP_STILLS.get(brand) or ("video/mp4" if brand in FTYP_VIDEOS else None)
+    if data.startswith(b"\x1aE\xdf\xa3"):
+        return "video/webm"
+    return None
+
+
+def unsafe(url, local_ok=False, image=False):
     try:
         parts = urlsplit(url)
     except ValueError:
@@ -99,7 +170,8 @@ def unsafe(url, local_ok=False):
         return "a weird link"
     if IP_LOGGERS.search(host):
         return "an ip logger"
-    if FILE_EXT.search(parts.path or ""):
+    ext = FILE_EXT.search(parts.path or "")
+    if ext and not (image and ext.group(0).lower() in IMAGE_EXTS):
         return "a file download"
     return None
 
@@ -210,21 +282,26 @@ class SafeFetcher:
 
     async def _get_image(self, url, limit):
         for _hop in range(MAX_REDIRECTS + 1):
-            why = unsafe(url, self.local_ok)
+            why = unsafe(url, self.local_ok, image=True)
             if why:
                 raise Refused(why, unsafe=True)
-            async with self._session().get(url, allow_redirects=False, headers={"Accept": "image/*"}) as r:
+            accept = {"Accept": "image/*,video/mp4;q=0.8,video/webm;q=0.8"}
+            async with self._session().get(url, allow_redirects=False, headers=accept) as r:
                 if r.status in (301, 302, 303, 307, 308) and r.headers.get("Location"):
                     url = urljoin(str(r.url), r.headers["Location"])
                     continue
                 if r.status != 200:
                     raise Refused(f"the site said {r.status}")
-                kind = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-                if kind not in IMAGE_TYPES:
-                    raise Refused(f"not an image ({kind or 'no type'})", unsafe=True)
+                said = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if not (said.startswith(("image/", "video/")) or said in SNIFFED_TYPES):
+                    raise Refused(f"not an image ({said or 'no type'})", unsafe=True)
                 if (r.content_length or 0) > limit:
                     raise Refused("too big")
-                return await self._read(r, limit), kind
+                data = await self._read(r, limit)
+                kind = media_kind(data)
+                if kind is None:
+                    raise Refused("not really an image", unsafe=True)
+                return data, kind
         raise Refused("too many redirects")
 
 

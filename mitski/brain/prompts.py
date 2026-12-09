@@ -84,9 +84,12 @@ REMIND = {
 }
 
 
-def plan_schema(n_parts, remind=False):
+def plan_schema(n_parts, remind=False, show=False):
     base = PLAN
     props, required = dict(base["properties"]), list(base["required"])
+    if show:
+        props["show"] = {"type": "string", "maxLength": 80}
+        required.append("show")
     if n_parts >= 2:
         props["topics"] = {
             "type": "array",
@@ -115,8 +118,14 @@ SKIPPED_LOOKUP_NOTE = wording("thinking.skipped_lookup")
 STORY_NOTE = wording("thinking.story")
 
 
-def available_tools(search=True, weather=True, vision=True, history=True):
-    off = {"search": not search, "weather": not weather, "look_closer": not vision, "history": not history}
+def available_tools(search=True, weather=True, vision=True, history=True, picture=True):
+    off = {
+        "search": not search,
+        "weather": not weather,
+        "look_closer": not vision,
+        "history": not history,
+        "picture": not picture,
+    }
     return {k: v for k, v in TOOLS.items() if not off.get(k)}
 
 
@@ -171,9 +180,10 @@ def plan_request(q, tools, now):
         + "\n"
         + "\n".join(f"- {k}: {v}" for k, v in tools.items())
         + _search_block(tools)
+        + ("\n" + say("thinking.show_field", her=her) if "picture" in tools else "")
     )
-    budget = 800 + (40 if len(q.parts) >= 2 else 0) + (80 if q.remind else 0)
-    return system, user, plan_schema(len(q.parts), q.remind), budget
+    budget = 800 + (40 if len(q.parts) >= 2 else 0) + (80 if q.remind else 0) + (30 if "picture" in tools else 0)
+    return system, user, plan_schema(len(q.parts), q.remind, show="picture" in tools), budget
 
 
 def brief_request(q, checked, answer):

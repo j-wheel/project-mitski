@@ -343,6 +343,7 @@ class VoiceTalk(Component):
             if not self.app.identity.wrong(ln)
             and not self.app.blacklist.found(ln)
             and not guard.gibberish(ln)
+            and not guard.internal(ln)
             and not guard.does_the_work([ln], asked=False)
         ]
 

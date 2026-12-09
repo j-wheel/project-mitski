@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import json
 import math
 import os
 import re
@@ -30,6 +31,9 @@ CTX_MARGIN = 256
 DRY_RANGE = 256
 SMALL_CTX = 12288
 SENTENCE_END = re.compile(r"[.!?…](?=\s|$)")
+SLACK = 1.5
+SLACK_EXTRA = 10
+SLACK_FROM = 30
 
 
 def lora_label(path):
@@ -57,12 +61,61 @@ def stopped_at_limit(data, n=None):
     return n is not None and int(data.get("tokens_predicted") or 0) >= n
 
 
+def loosened(schema):
+    if isinstance(schema, list):
+        return [loosened(s) for s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {k: loosened(v) for k, v in schema.items()}
+    limit = schema.get("maxLength")
+    if isinstance(limit, int) and limit >= SLACK_FROM:
+        out["maxLength"] = int(limit * SLACK) + SLACK_EXTRA
+    return out
+
+
+def trim_words(text, limit):
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    ends = [m.end() for m in SENTENCE_END.finditer(head)]
+    if ends and ends[-1] >= limit * 0.5:
+        return head[: ends[-1]].strip()
+    space = head.rfind(" ")
+    if space >= limit * 0.6 and not text[limit].isspace():
+        head = head[:space]
+    return head.rstrip(" ,;:-")
+
+
+def fitted(value, schema):
+    if not isinstance(schema, dict):
+        return value
+    if isinstance(value, str) and isinstance(schema.get("maxLength"), int):
+        return trim_words(value, schema["maxLength"])
+    if isinstance(value, dict) and isinstance(schema.get("properties"), dict):
+        return {k: fitted(v, schema["properties"].get(k)) for k, v in value.items()}
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        return [fitted(v, schema["items"]) for v in value]
+    return value
+
+
+def fitted_json(content, schema):
+    try:
+        value = json.loads(content)
+    except (TypeError, ValueError):
+        return content
+    fixed = fitted(value, schema)
+    return content if fixed == value else json.dumps(fixed, ensure_ascii=False)
+
+
 def drop_unfinished(text):
     lines = [ln for ln in (text or "").rstrip().split("\n") if ln.strip()]
     if len(lines) > 1:
         return "\n".join(lines[:-1])
     ends = list(SENTENCE_END.finditer(text or ""))
-    return text[: ends[-1].end()].strip() if ends else (text or "").strip()
+    if ends:
+        return text[: ends[-1].end()].strip()
+    words = (text or "").strip().split(" ")
+    return " ".join(words[:-1]).rstrip(" ,;:-") if len(words) > 2 else (text or "").strip()
 
 
 class ModelUnavailable(Exception):
@@ -438,7 +491,7 @@ class LlamaClient(Component):
         if slot is not None:
             payload["id_slot"] = slot
         if json_schema is not None:
-            payload["json_schema"] = json_schema
+            payload["json_schema"] = loosened(json_schema)
         return payload
 
     async def generate(
@@ -524,7 +577,16 @@ class LlamaClient(Component):
             self._slow(took, counted, "think" if thinking else "helper" if helper else "reply")
         Metrics.llm_call("think" if thinking else "helper" if helper else "reply", time.monotonic() - start)
         self._trace("thinking" if thinking else job, prompt, data, took, payload.get("json_schema") is not None)
-        return data if raw else data.get("content", "")
+        if json_schema is not None and isinstance(data, dict):
+            data["content"] = fitted_json(data.get("content", ""), json_schema)
+        if raw:
+            return data
+        text = data.get("content", "")
+        if not helper and payload.get("json_schema") is None and stopped_at_limit(data, payload["n_predict"]):
+            log.info("a %s ran out of room, leaving off its unfinished end", job)
+            Metrics.event("out of room")
+            return drop_unfinished(text)
+        return text
 
     @staticmethod
     def _trace(kind, prompt, data, took, json_answer):

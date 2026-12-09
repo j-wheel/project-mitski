@@ -1,5 +1,8 @@
+import pytest
+from aiohttp import web
+
 from mitski.core import pages
-from mitski.core.safefetch import Fetched, public_ip, unsafe
+from mitski.core.safefetch import Fetched, Refused, SafeFetcher, media_kind, public_ip, unsafe
 from mitski.media.links import urls_in
 from mitski.media.music import song_from_page_title, song_from_youtube
 
@@ -106,3 +109,66 @@ def test_songs_are_read_from_page_titles_and_youtube_videos():
     assert song_from_youtube("Nobody", "Mitski - Topic") == ("Mitski", "Nobody")
     assert song_from_youtube("Laufey - From The Start", "LaufeyVEVO") == ("Laufey", "From The Start")
     assert song_from_youtube("cs2 - best clutches 2026", "somegamer") is None
+
+
+def test_image_links_are_only_ok_when_she_fetches_an_image():
+    assert unsafe("https://wallpapercave.com/wp/wp9181681.jpg") == "a file download"
+    assert unsafe("https://wallpapercave.com/wp/wp9181681.jpg", image=True) is None
+    assert unsafe("https://i.ytimg.com/vi/x/maxresdefault.webp", image=True) is None
+    for ext in ("avif", "bmp", "tiff", "heic", "jfif", "mp4", "webm"):
+        assert unsafe(f"https://cdn.example/file.{ext}", image=True) is None
+    assert unsafe("https://evil.example/setup.exe", image=True) == "a file download"
+    assert unsafe("https://grabify.link/cat.png", image=True) == "an ip logger"
+
+
+def test_what_a_file_really_is_comes_from_its_bytes():
+    assert media_kind(b"\x89PNG\r\n\x1a\n....") == "image/png"
+    assert media_kind(b"\xff\xd8\xff\xe0....") == "image/jpeg"
+    assert media_kind(b"GIF89a....") == "image/gif"
+    assert media_kind(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == "image/webp"
+    assert media_kind(b"BM" + b"\x00" * 40) == "image/bmp"
+    assert media_kind(b"II*\x00....") == "image/tiff"
+    assert media_kind(b"\x00\x00\x00\x1cftypavif....") == "image/avif"
+    assert media_kind(b"\x00\x00\x00\x18ftypheic....") == "image/heic"
+    assert media_kind(b"\x00\x00\x00\x20ftypisom....") == "video/mp4"
+    assert media_kind(b"\x1aE\xdf\xa3....") == "video/webm"
+    assert media_kind(b"\x00\x00\x00\x14ftypqt  ....") is None
+    assert media_kind(b"MZ\x90\x00 this is an exe") is None and media_kind(b"<html>") is None
+
+
+async def test_an_image_url_is_fetched_but_a_fake_image_is_not():
+    async def cat(request):
+        return web.Response(body=b"\xff\xd8\xff\xe0" + b"0" * 64, content_type="image/jpeg")
+
+    async def fake(request):
+        return web.Response(body=b"MZ\x90\x00" + b"0" * 64, content_type="image/png")
+
+    async def unlabelled(request):
+        return web.Response(body=b"GIF89a" + b"0" * 64, content_type="application/octet-stream")
+
+    async def page(request):
+        return web.Response(body=b"GIF89a" + b"0" * 64, content_type="text/html")
+
+    app = web.Application()
+    app.router.add_get("/cat.jpg", cat)
+    app.router.add_get("/fake.png", fake)
+    app.router.add_get("/img", unlabelled)
+    app.router.add_get("/page.gif", page)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    fetcher = SafeFetcher(local_ok=True)
+    try:
+        data, kind = await fetcher.get_image(f"http://127.0.0.1:{port}/cat.jpg")
+        assert kind == "image/jpeg" and data.startswith(b"\xff\xd8\xff")
+        with pytest.raises(Refused):
+            await fetcher.get_image(f"http://127.0.0.1:{port}/fake.png")
+        data, kind = await fetcher.get_image(f"http://127.0.0.1:{port}/img")
+        assert kind == "image/gif"
+        with pytest.raises(Refused):
+            await fetcher.get_image(f"http://127.0.0.1:{port}/page.gif")
+    finally:
+        await fetcher.close()
+        await runner.cleanup()

@@ -1,6 +1,7 @@
 import time
 
 from mitski.core.clock import DAY, ago
+from mitski.core.text import cut
 from mitski.core.texts import say, wording
 
 SESSION_CAP_MIN = 12 * 60
@@ -109,7 +110,7 @@ class Tracker:
                 e["n"] += 1
                 e["last"] = t
             elif kind == "status" and x.get("text"):
-                text = str(x["text"]).strip()[:100]
+                text = cut(str(x["text"]).strip(), 100)
                 if text and (not act["statuses"] or act["statuses"][-1]["text"] != text):
                     act["statuses"].append({"text": text, "t": t})
                     del act["statuses"][:-MAX_STATUSES]

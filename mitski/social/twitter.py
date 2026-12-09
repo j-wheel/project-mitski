@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 import aiohttp
 
+from mitski.chat import guard
 from mitski.chat.policy import explicit, tame, tone_problem
 from mitski.core import logs
 from mitski.core.component import Component
@@ -160,6 +161,8 @@ class Twitter(Component):
             return "gets herself wrong"
         if self.memory.machinery.found(text):
             return "ai talk"
+        if guard.internal(text):
+            return "her own notes or tools"
         if explicit(text) or tone_problem(text):
             return "not for everyone"
         words = set(WORDS.findall(text.lower()))

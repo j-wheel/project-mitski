@@ -8,6 +8,7 @@ from mitski.chat.patterns import (
     IMAGE_TAG,
     JUST_HI,
     LIST_LINE,
+    LONE_TAG,
     REACTION_TAG,
     ROBOTIC,
     ROLE_MENTION,
@@ -19,6 +20,7 @@ from mitski.chat.policy import explicit
 from mitski.core import voice
 from mitski.core.component import Component
 from mitski.core.metrics import Metrics
+from mitski.core.text import chunks
 
 AT_NAME = re.compile(r"(?<![\w@])@[A-Za-z][\w.]{1,31}")
 FILE_NAME = re.compile(r"\b[\w-]+\.(?:mp4|mov|webm|mkv|png|jpe?g|gif|webp|mp3|wav|ogg)\b", re.I)
@@ -27,10 +29,13 @@ ECHO_WORDS = 4
 ECHO_GRAM = 4
 ECHO_STITCHED_WORDS = 8
 ECHO_COVER = 0.6
+LINE_MAX = 1900
 LEAK_WORDS = 6
 LEAK_COVER = 0.5
 MEDIA_TAG = re.compile(
-    r"\[(?:youtube video|video|link|gif|image|screenshot|sticker|file|attachment|audio|react(?:ion|s|ed|ing)?)\b"
+    r"\[(?:youtube video|video|link|gif|image|img|pic|picture|photo|meme|media|screenshot|sticker|file|attachment|"
+    r"audio|react(?:ion|s|ed|ing)?|search(?:ing)?|google(?:d|ing)?|query|tool|notes?|memory|memories|thinking|"
+    r"recall(?:ing)?|plan)\b"
     r"[^\]]*\]",
     re.I,
 )
@@ -88,6 +93,8 @@ class DraftFilter(Component):
                 line = own_prefix.sub("", line)
             line = re.sub(r"^\s*\((?:replying|reply|answering) to [^)]{0,60}\)\s*:?\s*", "", line, flags=re.I)
             line = re.sub(r"[ \t]+", " ", line).strip()
+            if LONE_TAG.fullmatch(line):
+                line = ""
             line = re.sub(r"^(?:[,;]\s*|:\s+)(?=\w)", "", line)
             line = self._own_voice(line, own)
             line = guard.calm(line)
@@ -100,7 +107,7 @@ class DraftFilter(Component):
                     continue
                 if piece.lower() in said_before and piece not in reaction:
                     continue
-                lines.append(piece[:1900])
+                lines.extend(chunks(piece, LINE_MAX) if piece not in reaction else [piece])
         return lines[: self.cfg.MAX_LINES]
 
     @staticmethod
@@ -175,6 +182,8 @@ class DraftFilter(Component):
             return "blacklisted"
         if self.leaked(lines, internal, msgs):
             return "leaked notes"
+        if any(guard.internal(ln) for ln in lines):
+            return "internal stuff"
         if any(guard.gibberish(ln) for ln in lines):
             return "gibberish"
         if said and guard.laughing_at_nothing(lines, said, joking):

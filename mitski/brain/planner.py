@@ -10,7 +10,7 @@ from mitski.chat.messages import short_name
 from mitski.core import logs, voice
 from mitski.core.collections import BoundedDict
 from mitski.core.component import Component
-from mitski.core.text import cut
+from mitski.core.text import cut, words_only
 from mitski.core.texts import fill, say, wording
 from mitski.llm import gpu
 from mitski.reminders.timing import HINT as REMINDER_HINT
@@ -25,12 +25,52 @@ CURRENT_STUFF = re.compile(
     re.I,
 )
 TRIVIAL = re.compile(r"^\W*(?:\w+\W*){0,3}$")
+PICTURE_WORD = re.compile(r"\b(?:pics?|pictures?|photos?|images?|memes?|gifs?|fanart|wallpapers?)\b", re.I)
+PICTURE_ASK = re.compile(
+    PICTURE_WORD.pattern + r"|\b(?:post|send|drop)\s+(?:it|that|one|them|more)\b|\banother\s+one\b|\bone\s+more\b",
+    re.I,
+)
+PICTURE_REQUEST = re.compile(
+    r"\b(?:(?:can|could|would|will)\s+(?:you|u|ya)|pls|plz|please|find|send|post|drop|show|look\s+(?:for|up)|"
+    r"get\s+(?:me|us)|give\s+(?:me|us)|gimme|lemme\s+see|let\s+me\s+see|wanna\s+see|want\s+to\s+see|"
+    r"need\s+(?:a|an|some|the))\b",
+    re.I,
+)
+PICTURE_FILLER = re.compile(
+    r"\b(?:(?:can|could|would|will)\s+(?:you|u|ya)|pls|plz|please|find|look\s+(?:for|up)|search(?:\s+for)?|"
+    r"google|get|show|send|post|drop|give|me|us|a|an|the|some|of|it|and|that|this|one|them|again|real\s+quick|"
+    r"rn|for|pics?|pictures?|photos?|images?|hey|yo|ok|okay|another|more|different|new|other|else|do|does|did|"
+    r"you|u|ya|remember|how|what|whats|looks?|like|know|if|have|has|got|is|was|which|kinda|actually|literally|just|"
+    r"also|maybe|ur|your|yours|there|here|ever|already|still|to|in|on|at|with|i|im|i'm|we|guys)\b|[?!.,]+",
+    re.I,
+)
+PICTURE_MIN_CHARS = 3
+PICTURE_MAX_WORDS = 7
+PICTURE_MAX_CHARS = 60
+PICTURE_WORDS = {
+    "type": "object",
+    "properties": {"search": {"type": "string", "maxLength": PICTURE_MAX_CHARS}},
+    "required": ["search"],
+    "additionalProperties": False,
+}
+SELF_PIC = re.compile(
+    r"\b(?:(?:pics?|pictures?|photos?|selfies?|images?)\s+of\s+(?:you|u|urself|yourself|ur\s*face|your\s+face)|"
+    r"selfies?|(?:your|ur)\s+face|what\s+(?:do\s+)?(?:you|u)\s+look\s+like|face\s*reveal|show\s+(?:us\s+|me\s+)?"
+    r"(?:yourself|urself|ur\s*face|your\s+face))\b",
+    re.I,
+)
+QUIET_TYPES = {"comfort", "no_reply"}
 
 WORTH = re.compile(
     r"\?|\b(what|whats|what's|who|whos|who's|when|where|which|why|how|is it|are there|does|do you know|can you|could you|"
     r"tell me|explain|describe|look at|see this|check this|thoughts|opinion|rate|google|search|look (it |that )?up|"
     r"weather|temperature|forecast|rain|snow|time is it|what time|calculate|solve|math|translate|meaning|means|"
-    r"news|latest|update|patch|release|score|won|price|cost|recommend|remind|reminder)\b|\d\s*[-+*/x^]\s*\d",
+    r"news|latest|update|patch|release|score|won|price|cost|recommend|remind|reminder|show me|"
+    r"(?:post|send|find|drop|make)\s+(?:me\s+|us\s+)?(?:a|an|some|the|ur|your)?\s*"
+    r"(?:pics?|pictures?|photos?|images?|memes?|gifs?|fanart)|(?:post|send|drop)\s+(?:it|that|one|them)|"
+    r"look\s+(?:for|it\s+up)|find\s+(?:it|that|one|me|the|a|some)|can\s+u|could\s+u|can\s+ya|pls\s+find|"
+    r"another\s+one|one\s+more|"
+    r"pics?|pictures?|photos?|images?|memes?|gifs?|fanart)\b|\d\s*[-+*/x^]\s*\d",
     re.I,
 )
 
@@ -93,15 +133,32 @@ class Question:
     knows: str = ""
 
 
-def search_query(text, her):
+def _names_pattern(names):
+    names = [n for n in dict.fromkeys(str(n).strip() for n in names) if n]
+    return "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+
+
+def search_query(text, her, names=()):
+    own = _names_pattern([her, *names])
     query = re.sub(
-        r"@\S+|\b(?:mitski|" + re.escape(her) + r"|google|search|look (?:it|that|this) up|look up|"
+        r"@\S+|\b(?:" + (own + "|" if own else "") + r"google|search|look (?:it|that|this) up|look up|"
         r"(?:can|could|will|would) (?:you|u|ya)|pls|plz|please|hey|yo|for me)\b|[?!]+",
         " ",
         text,
         flags=re.I,
     )
-    return re.sub(r"\s+", " ", query).strip(" ,.")[:100]
+    return words_only(re.sub(r"\s+", " ", query).strip(" ,."), 100)
+
+
+def asks_for_picture(text):
+    return bool(PICTURE_WORD.search(text) and PICTURE_REQUEST.search(text))
+
+
+def picture_query(text, names=()):
+    own = _names_pattern(names)
+    query = re.sub(r"@\S+|<@!?\d+>" + (r"|\b(?:" + own + r")\b" if own else ""), " ", text, flags=re.I)
+    words = re.sub(r"\s+", " ", PICTURE_FILLER.sub(" ", query)).strip(" ,.'\"").split()
+    return words_only(" ".join(words[:PICTURE_MAX_WORDS]), PICTURE_MAX_CHARS)
 
 
 class Brain(Component):
@@ -250,6 +307,7 @@ class Brain(Component):
             weather=self.cfg.WEATHER,
             vision=self.app.vision.active,
             history=bool(channel),
+            picture=self.app.images.able(channel),
         )
 
     @gpu.as_job("planner")
@@ -276,9 +334,9 @@ class Brain(Component):
         if not q.explicit and to_her == "someone_else":
             log.info("%s: not for her (%s)", q.name, wants or "talking to someone else")
             return Thought(to_her=to_her, reply_type=reply_type, wants=wants, mood=mood)
-        steps = self._steps(plan, tools)
+        steps, picture_notes = await self._with_picture(q, tools, self._steps(plan, tools), plan, reply_type)
         if self._should_search(q, tools, steps, reply_type):
-            query = search_query(q.newest, q.her)
+            query = search_query(q.newest, q.her, self.messages.own_names())
             if len(query) >= 3:
                 steps.append({"tool": "search", "input": query})
                 answer = ""
@@ -298,7 +356,7 @@ class Brain(Component):
             brief = clean_brief((out or {}).get("say")) or brief
         brief = self._in_her_voice(q, brief) if reply_type in prompts.PLANNED else ""
         read = Read(wants, mood, subtext, move, follow_up, situation)
-        notes = self._notes(q, to_her, reply_type, read, brief, checked, failed)
+        notes = self._notes(q, to_her, reply_type, read, brief, checked, failed) + picture_notes
         if skipped and not brief and not checked:
             notes.append(prompts.SKIPPED_LOOKUP_NOTE)
         actions = self._actions(q, plan)
@@ -332,6 +390,73 @@ class Brain(Component):
             situation=situation,
         )
 
+    async def _with_picture(self, q, tools, steps, plan, reply_type):
+        if "picture" not in tools:
+            return steps, []
+        if SELF_PIC.search(q.newest):
+            return [s for s in steps if s["tool"] != "picture"], [wording("thinking.no_self_pics")]
+        asked = asks_for_picture(q.newest)
+        source, query, again = self._picture_wanted(q) if asked or PICTURE_ASK.search(q.newest) else ("", "", False)
+        if not (asked or again):
+            return self._maybe_show(q, steps, plan, reply_type), []
+        if not again and random.random() < float(self.cfg.PICTURE_SKIP_CHANCE):
+            log.info("%s asked for a picture, she can't be bothered this time", q.name)
+            steps = [s for s in steps if s["tool"] not in ("picture", "search")]
+            return steps, [wording("thinking.skipped_picture")]
+        if any(s["tool"] == "picture" for s in steps):
+            return steps, []
+        search = next((s for s in steps if s["tool"] == "search"), None)
+        if search is not None:
+            log.info("%s asked for a picture, looking for one instead of googling", q.name)
+            return [{"tool": "picture", "input": s["input"]} if s is search else s for s in steps], []
+        if not source:
+            return steps, []
+        query = await self._search_words(source, query)
+        if not query:
+            return steps, []
+        log.info("%s asked for a picture, looking for %r", q.name, query)
+        return [*steps[:2], {"tool": "picture", "input": query}], []
+
+    async def _search_words(self, text, fallback):
+        got = await self.app.helper.ask_json(
+            wording("thinking.picture_words_system"),
+            say("thinking.picture_words", text=cut(text, 300)),
+            PICTURE_WORDS,
+            40,
+        )
+        words = str((got or {}).get("search") or "").strip(" \"'`.,")
+        words = words_only(" ".join(words.split()[:PICTURE_MAX_WORDS]), PICTURE_MAX_CHARS)
+        if len(words) >= PICTURE_MIN_CHARS and not SELF_PIC.search(words):
+            return words
+        return fallback
+
+    def _maybe_show(self, q, steps, plan, reply_type):
+        show = cut(str(plan.get("show") or "").strip(" \"'`."), 80)
+        if len(show) < PICTURE_MIN_CHARS or reply_type in QUIET_TYPES or len(steps) >= 3:
+            return steps
+        if any(s["tool"] == "picture" for s in steps) or SELF_PIC.search(show):
+            return steps
+        if not self.app.images.free_to_offer(q.channel) or random.random() >= float(self.cfg.SHOW_CHANCE):
+            return steps
+        log.info("%s: she shows them a picture of %r", q.name, show)
+        return [*steps, {"tool": "picture", "input": show}]
+
+    def _picture_wanted(self, q):
+        names = self.messages.own_names()
+        query = picture_query(q.newest, names) if asks_for_picture(q.newest) else ""
+        if len(query) >= PICTURE_MIN_CHARS:
+            return q.newest, query, False
+        author = getattr(getattr(q.target, "author", None), "id", None)
+        for m in reversed(list(q.msgs)):
+            if m is q.target or getattr(m.author, "id", None) != author:
+                continue
+            text = self.messages.text(m)
+            if asks_for_picture(text):
+                query = picture_query(text, names)
+                if len(query) >= PICTURE_MIN_CHARS:
+                    return text, query, True
+        return "", "", False
+
     def _skips_lookup(self, q, ask, steps):
         if not any(s["tool"] == "search" for s in steps) or ASKED_TO_SEARCH.search(q.newest):
             return False
@@ -348,7 +473,7 @@ class Brain(Component):
 
     @staticmethod
     def _should_search(q, tools, steps, reply_type):
-        if "search" not in tools or len(steps) >= 3 or any(s["tool"] == "search" for s in steps):
+        if "search" not in tools or len(steps) >= 3 or any(s["tool"] in ("search", "picture") for s in steps):
             return False
         text = q.newest
         return bool(ASKED_TO_SEARCH.search(text) or (reply_type == "answer_question" and CURRENT_STUFF.search(text)))
@@ -367,6 +492,8 @@ class Brain(Component):
         if read.follow_up:
             notes.append(say("thinking.note_follow_up", follow_up=read.follow_up))
         notes += checked
+        if "picture" in failed:
+            notes.append(wording("thinking.no_picture_found"))
         if failed and not checked and reply_type == "answer_question" and not brief:
             notes.append(wording("thinking.couldnt_find_out"))
         if brief and reply_type in prompts.ANSWERY:
@@ -419,12 +546,22 @@ class Brain(Component):
                 name="relay-thought",
             )
 
+    async def _picture(self, query, channel):
+        found = await self.app.images.find(query, channel, fresh=True)
+        if not found:
+            return ""
+        self.app.images.hold(channel, query, found)
+        seen = say("thinking.picture_shows", seen=cut(found["seen"], 200)) if found.get("seen") else ""
+        return say("thinking.found_picture", query=query, seen=seen)
+
     async def run(self, tool, arg, target, msgs, name, channel=None):
         try:
             if tool == "history":
                 return await self.app.tools.history(arg, channel, msgs)
             if tool == "search":
                 return await self.app.search.answer(arg, self.messages.text(target), name)
+            if tool == "picture":
+                return await self._picture(arg, channel or target.channel)
             if tool == "weather":
                 return await self.app.tools.weather(arg)
             if tool == "time":

@@ -251,10 +251,30 @@ How all of this works is in [Her memory](memory.md).
   instead of sending the text, and when she can't (`REACTIONS` off, the hourly limit, nothing to react to) it's left
   out
 - Posts pictures she finds online (`IMAGES`, needs `SEARCH_PROVIDER`), when one really adds something: someone asks
-  to see something, or showing it beats describing it. She writes `[image: what to search for]` after a line of her
-  reply, and the picture goes out attached to that line, or on its own. With `IMAGE_CHECK` she looks at each picture
+  to see something, or showing it beats describing it. When someone asks for a picture, fanart or a gif, her planner
+  finds one first (its `picture` tool) and it goes out with her reply, so she knows she has one before she answers.
+  She handles pictures like a person, not an assistant:
+  - Asked for one, she usually goes and finds it: the search words come from the request ("find me a cute photo of
+    x" looks for "cute x"), a google planned for it becomes a picture search, and a vague "can u post it" or
+    "another one" looks back for what that person wanted. Sometimes (`PICTURE_SKIP_CHANCE`) she can't be bothered
+    and says so ("later", "google it lol"), but never when they ask again.
+  - Only real requests count: "the meme you sent was funny" isn't asking for one.
+  - Talking about something a picture would show (an animal, a place, food, a character), she sometimes drops one
+    instead of only describing it (`SHOW_CHANCE`), never while comforting someone.
+  - Pictures she posts on her own wait `PICTURE_SPACING_MIN` per channel, and she doesn't repost the same one.
+  - She never posts a picture meant to be her, and a "send a pic of u" gets brushed off like a person would.
+  - If nothing usable turns up she's told so, and says it like a person would.
+  She can also write `[image: what to search for]` after a line of her reply herself, and the picture goes out
+  attached to that line, or on its own. And now and then she posts one on her own (`IMAGE_CHANCE`): after a reply
+  she asks herself whether a picture or meme would really land, and most of the time it wouldn't. When it would,
+  she posts a picture or a meme she finds as it is, or with `MEMES` makes her own: a meme template with her own top
+  and bottom caption in `MEME_FONT` (needs pillow). The caption goes through the same checks as her messages
+  (blacklist, minors, safe mode). With `IMAGE_CHECK` she looks at each picture
   first and skips any with nudity, sexual content, gore or graphic violence. At most `IMAGES_PER_HOUR`, and pictures
-  are downloaded the same careful way as links (public sites only, images only, at most 8 MB)
+  are read into memory the same careful way as links (public sites only, at most 8 MB, nothing saved) and attached
+  as files. What a file is comes from its bytes, not its name or the site's label: PNG, JPEG, GIF, WebP and short
+  MP4 or WebM clips go out as they are, BMP, TIFF, AVIF and HEIC are turned into PNGs first (HEIC needs
+  `pillow-heif`), and anything else is skipped
 - How filtered her gifs and pictures are is set per server, dm or group chat (`!mediafilter`, or the servers and dms
   pages of the web UI), and `MEDIA_FILTER` everywhere else: `strict` (gifs up to pg, safe search strict),
   `moderate` (pg-13, safe search moderate) or `off` (no filter). Safe-mode chats are always strict, and `off` only

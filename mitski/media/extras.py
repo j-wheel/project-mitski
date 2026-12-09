@@ -10,7 +10,7 @@ from mitski.chat.messages import short_name
 from mitski.chat.patterns import NO_PINGS
 from mitski.core import logs
 from mitski.core.component import Component
-from mitski.core.text import cut
+from mitski.core.text import cut, words_only
 from mitski.core.texts import say, wording
 from mitski.llm import gpu
 
@@ -185,7 +185,7 @@ class Extras(Component):
                 data = await self.download_gif(gif["file"])
                 if not data:
                     return None, None
-                name = re.sub(r"[^\w-]+", "-", gif["title"])[:60].strip("-") or "gif"
+                name = words_only(re.sub(r"[^\w-]+", "-", gif["title"]).strip("-"), 60, "-") or "gif"
                 ext = ".mp4" if gif["file"].split("?")[0].lower().endswith(".mp4") else ".gif"
                 await self._beat(channel)
                 if self.messages.muted(channel):
@@ -210,9 +210,32 @@ class Extras(Component):
         if not self.messages.instant(channel):
             await asyncio.sleep(random.uniform(0.8, 2.5))
 
-    async def after_reply(self, channel, lines):
+    async def maybe_share(self, channel, lines, said):
+        if random.random() >= float(self.cfg.IMAGE_CHANCE):
+            return None, None
+        try:
+            shared = await self.app.images.share(channel, lines, said)
+            if not shared:
+                return None, None
+            await self._beat(channel)
+            if self.messages.muted(channel):
+                return None, None
+            if self.messages.instant(channel):
+                msg = await channel.send(file=shared["file"], allowed_mentions=NO_PINGS)
+            else:
+                async with self.app.voice.typing_in(channel):
+                    msg = await channel.send(file=shared["file"], allowed_mentions=NO_PINGS)
+            return shared["label"], msg
+        except Exception:
+            log.warning("sharing a picture failed", exc_info=True)
+            return None, None
+
+    async def after_reply(self, channel, lines, said=""):
         if self.messages.muted(channel):
             return None, None
+        shared, msg = await self.maybe_share(channel, lines, said)
+        if msg is not None:
+            return shared, msg
         guild = getattr(channel, "guild", None)
         if (
             (guild is not None or self.app.emojis.external_ok(None, "stickers"))

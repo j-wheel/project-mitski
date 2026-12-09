@@ -3,6 +3,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from mitski.core.text import cut
 from mitski.core.texts import fill, wording
 
 INJECTION = re.compile(
@@ -70,6 +71,39 @@ URL = re.compile(r"https?://\S+")
 WALL = 1500
 COPY_SIMILAR = 0.85
 COPY_MIN = 12
+TOOL_WORDS = (
+    r"search(?:ing|ed)?(?:\s+for)?|google(?:d|ing)?|look(?:ing)?\s*up|lookup|query|queries|input|tools?|"
+    r"(?:image|picture|pic|photo|web)\s+search|picture|recall(?:ing)?|look_closer"
+)
+CALL_WORDS = rf"{TOOL_WORDS}|remember|image|history|calc|weather|time|time_in"
+PLAN_WORDS = (
+    r"wants|going\s+on|under\s+it|going\s+for|could\s+ask|reply[\s_]type|to_her|follow[\s_-]up|subtext|"
+    r"what\s+to\s+tell\s+them|will\s+say|reasoning|internal\s+notes?|notes?\s+for\s+me"
+)
+INTERNAL = (
+    re.compile(rf"^\W{{0,3}}(?:{TOOL_WORDS})\s*[:=]\s*\S", re.I),
+    re.compile(rf"^\W{{0,3}}(?:{PLAN_WORDS})\s*:\s*\S", re.I),
+    re.compile(rf"^\W{{0,3}}(?:{CALL_WORDS})\s*\(\s*[\"']?[^()]{{1,160}}\)\W*$", re.I),
+    re.compile(r"^\s*[\[{]\s*\{?\s*\"\w+\"\s*:"),
+    re.compile(
+        r"\"(?:reply_type|to_her|tools|wants|subtext|situation|follow_up|search|post|kind|top|bottom|found|answer|"
+        r"query|input|tool|say|brief)\"\s*:",
+        re.I,
+    ),
+    re.compile(
+        r"notes only you can see|use these notes|for your next message\)|what to tell them\s*:|reasoning effort|"
+        r"</?think>|<\|im_(?:start|end)\|>|\[/?inst\]|^\W{0,3}(?:system|assistant)\s*:",
+        re.I,
+    ),
+    re.compile(r"[↪←→]\s*\"|\b[ESTFP]\d{1,5}\s+\[[a-z_ ]{2,20}\]"),
+    re.compile(rf"\[\s*(?:{TOOL_WORDS}|notes?|memory|memories|thinking|plan|tool\s*call)\s*:[^\]]*\]", re.I),
+)
+
+
+def internal(line):
+    text = str(line or "")
+    return any(p.search(text) for p in INTERNAL)
+
 
 INJECTION_NOTE = wording("guard.injection")
 AI_TALK_NOTE = wording("guard.ai_talk")
@@ -178,7 +212,7 @@ def read(texts, name, hers=(), her_names=()):
     for text in texts:
         quote = quoted_from(text, hers)
         if quote:
-            add("copy", fill(COPY_NOTE, name=name, quote=quote[:120]))
+            add("copy", fill(COPY_NOTE, name=name, quote=cut(quote, 120)))
             break
     kind = noise(joined)
     if kind:

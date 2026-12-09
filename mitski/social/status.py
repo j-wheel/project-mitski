@@ -5,6 +5,7 @@ import time
 
 import discord
 
+from mitski.chat import guard
 from mitski.chat.policy import SAFE_REMINDER, explicit, tame, tone_problem
 from mitski.core import logs
 from mitski.core.component import Component
@@ -145,6 +146,8 @@ class CustomStatus(Component):
             made = tidy(parse_json(out))
             if made is not None and self.app.blacklist.found(made[0]):
                 why = "using a blacklisted word"
+            elif made is not None and guard.internal(made[0]):
+                why = "her own notes or tools"
             else:
                 why = "not usable" if made is None else stale(made[0], recent, names)
             if why is None:

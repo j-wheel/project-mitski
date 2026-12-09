@@ -9,7 +9,7 @@ import aiohttp
 from mitski.core import logs
 from mitski.core.metrics import Metrics
 from mitski.llm import gpu, prompt_format
-from mitski.llm.client import ModelUnavailable, stopped_at_limit
+from mitski.llm.client import ModelUnavailable, fitted, loosened, stopped_at_limit
 
 log = logs.get("helper")
 
@@ -100,7 +100,7 @@ class HelperModel:
 
     async def ask_json(self, system, user_text, schema, max_tokens=400, think=False):
         try:
-            return parse_json((await self.ask(system, user_text, schema, max_tokens, think)).text)
+            return fitted(parse_json((await self.ask(system, user_text, schema, max_tokens, think)).text), schema)
         except Exception as e:
             self._failed(e)
             return None
@@ -140,7 +140,10 @@ class HelperModel:
         for mode in modes:
             payload.pop("response_format", None)
             if mode == "json_schema":
-                payload["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
+                payload["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {"name": "reply", "schema": loosened(schema)},
+                }
             elif mode == "json_object":
                 payload["response_format"] = {"type": "json_object"}
             start = time.monotonic()

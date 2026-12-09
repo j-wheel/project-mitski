@@ -7,6 +7,7 @@ import discord
 
 from mitski.core import logs
 from mitski.core.component import Component
+from mitski.core.text import cut
 
 log = logs.get("dashboard")
 
@@ -337,7 +338,7 @@ class Ops(Component):
                     "reply_to": str(m.reference.message_id) if m.reference and m.reference.message_id else None,
                     "replied": {
                         "who": getattr(replied.author, "display_name", "?"),
-                        "text": (readable(replied) or "")[:120],
+                        "text": cut(readable(replied) or "", 120),
                     }
                     if isinstance(replied, discord.Message)
                     else None,
@@ -349,7 +350,7 @@ class Ops(Component):
                     "embeds": [
                         {
                             "title": e.title or "",
-                            "text": (e.description or "")[:400],
+                            "text": cut(e.description or "", 400),
                             "image": getattr(getattr(e, "image", None), "url", None)
                             or getattr(getattr(e, "thumbnail", None), "url", None),
                         }
@@ -402,7 +403,7 @@ class Ops(Component):
             "can_send": bool(write) and not forum,
             "hers": ch.id in self.cfg.channels,
             "nsfw": bool(getattr(ch, "is_nsfw", lambda: False)()),
-            "topic": (getattr(ch, "topic", None) or "")[:200],
+            "topic": cut(getattr(ch, "topic", None) or "", 200),
         }
 
     async def send(self, text, cid=None, uid=None, reply_to=None):

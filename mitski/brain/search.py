@@ -116,7 +116,7 @@ class WebSearch(Component):
         rows = [f"- {cut(strip_html(t), 90)}: {cut(strip_html(s), 220)}" for t, s, _u in results if t or s]
         text = "\n".join(rows[:5])
         self.cache[key] = (now, text)
-        self.urls[key] = [u for _t, _s, u in results if u][:5]
+        self.urls[key] = [u for _t, _s, u in results if str(u or "").startswith(("http://", "https://"))][:5]
         return text
 
     async def read_pages(self, query):

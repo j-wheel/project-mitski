@@ -81,6 +81,11 @@ class Sender(Component):
             log.warning("held back %d line(s) of gibberish or homework: %s", len(noise), noise)
             Metrics.event("gibberish held back")
             lines = [ln for ln in lines if ln not in noise]
+        inside = [ln for ln in lines if guard.internal(ln)]
+        if inside:
+            log.warning("held back %d line(s) of her own searches, notes or tools: %s", len(inside), inside)
+            Metrics.event("internal held back")
+            lines = [ln for ln in lines if ln not in inside]
         wrong = [ln for ln in lines if self.app.identity.wrong(ln)]
         if wrong:
             log.warning("held back %d line(s) that got her own age, gender or country wrong: %s", len(wrong), wrong)
@@ -110,6 +115,7 @@ class Sender(Component):
             lines = convo.add_ping(lines, ping.id, ping_end)
             out.allowed.add(ping.id)
             out.ping_done = True
+        lines, kept_targets = self._with_held_picture(lines, kept_targets, channel)
         text_lines = [i for i, ln in enumerate(lines) if not is_tag(ln)]
         last_text = text_lines[-1] if text_lines else -1
         pictures = {
@@ -149,6 +155,17 @@ class Sender(Component):
             if typo is not None:
                 self._maybe_fix(out.sent[-1], typo)
         return out.sent
+
+    def _with_held_picture(self, lines, kept_targets, channel):
+        images = getattr(self.app, "images", None)
+        query = images.held_query(channel) if images is not None else None
+        if query is None or any(IMAGE_TAG.fullmatch(ln) for ln in lines):
+            return lines, kept_targets
+        first = next((i for i, ln in enumerate(lines) if not is_tag(ln)), None)
+        at = 0 if first is None else first + 1
+        if at <= len(kept_targets):
+            kept_targets = [*kept_targets[:at], None, *kept_targets[at:]]
+        return [*lines[:at], f"[image: {query}]", *lines[at:]], kept_targets
 
     def _maybe_typo(self, line):
         if random.random() >= typos.chance(line, self.cfg.TYPO_CHANCE):
