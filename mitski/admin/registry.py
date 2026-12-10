@@ -203,6 +203,12 @@ GROUPS = (
                 "[now | char <name> | <from> | every <h> [max h] | on | off]",
                 "her profile picture: what it is, change it now, which character, how often, or turn changing it on/off",
             ),
+            Command(
+                "sessions",
+                ("ses", "device"),
+                "",
+                "which discord app her session shows up as, and any other sessions on her account that show by her name",
+            ),
         ),
     ),
     (

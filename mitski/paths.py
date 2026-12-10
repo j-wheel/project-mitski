@@ -43,8 +43,8 @@ PLACES = (
     (
         "wireproxy",
         "",
-        "wireproxy.exe, which mitski-up starts so her web traffic goes out through a wireguard vpn and nothing else "
-        "on this pc does. empty = don't start one",
+        "wireproxy.exe, for a launch script to start next to her so her web traffic goes out through a wireguard vpn "
+        "and nothing else on this pc does. empty = don't start one",
     ),
     ("wireproxy_config", "", "its config file: the vpn's wireguard config and the local socks5 port"),
     ("training", None),

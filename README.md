@@ -71,22 +71,33 @@ throwaway account and don't be surprised if it gets banned.
 
 - Python 3.11 or newer
 - A model server. [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` with any GGUF model gets every
-  feature, and Ollama, LM Studio, vLLM or a hosted API work too (see [Choosing her model](docs/setup.md#choosing-her-model))
+  feature, and Ollama, LM Studio, vLLM or a hosted API work too
+- A GPU that fits a model: 8 to 12 GB runs Qwen3.5 9B, 16 GB with 64 GB of RAM runs Qwen4 35B-A3B, and 24 GB runs the
+  default Qwen3.8 27B (see [Which model for your GPU](docs/setup.md#which-model-for-your-gpu))
+- A throwaway Discord account for her
 - ffmpeg on PATH, for voice and videos (optional)
 
 ## Installation
 
-You install mitski by setting up her config, starting llama-server and running her.
+The full walkthrough, with every model and option, is in [Setup](docs/setup.md). The short version:
 
-1. Install the requirements and run her once. This creates `config/mitski.yaml`, `config/keys.yaml` and
-   `config/paths.yaml`, then exits.
-   - `pip install -r requirements.txt`
-   - `python -m mitski`
-2. Put her Discord token in `config/keys.yaml`.
-3. Set `CHANNELS`, `LOG_CHANNEL`, `COMMAND_CHANNEL` and `OWNER_ID` in `config/mitski.yaml`. Every option there has a
-   comment explaining what it does.
-4. Start her model. Any GGUF model works, and these commands get the default one. To use Ollama, LM Studio or a
-   hosted API instead, see [Choosing her model](docs/setup.md#choosing-her-model).
+1. Get the code and its requirements:
+
+```
+git clone https://github.com/j-wheel/project-mitski.git
+cd project-mitski
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+   (`source venv/bin/activate` instead of the third line outside Windows.)
+
+2. Run `python -m mitski` once. It creates `config/mitski.yaml`, `config/keys.yaml` and `config/paths.yaml`, then
+   exits.
+3. Put her Discord token in `config/keys.yaml`, and set `CHANNELS`, `LOG_CHANNEL`, `COMMAND_CHANNEL` and `OWNER_ID` in
+   `config/mitski.yaml`. Every option there has a comment explaining what it does.
+4. Start her model. These commands get the default one (`pip install -U huggingface_hub` for `hf`):
 
 ```
 hf download 0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF RVN-Q4_K_M-multilingual.gguf --local-dir models
@@ -96,9 +107,20 @@ llama-server -m models/RVN-Q4_K_M-multilingual.gguf --mmproj models/mmproj-F16.g
 
 5. Run `python -m mitski` and type `!help` in your command channel.
 
+### Other models and loras
+
+- **Any GGUF model** works with `PROMPT_FORMAT: auto`, which reads the model's own chat template. Qwen4 35B-A3B (and
+  its Heretic version) and Qwen3.5 9B have their own sections in [Choosing her model](docs/setup.md#choosing-her-model)
+- **Ollama, LM Studio, vLLM or a hosted API**: `LLM_API: openai` and point `LLM_URL` at it
+- **A lora** makes her write like a real person whose messages it was trained on, and a turn lora teaches her when to
+  join in. Load them into llama-server with `--lora style.gguf,turns.gguf --lora-init-without-apply`, set
+  `PROMPT_FORMAT` to the format they were trained with, and use the persona they came with (see
+  [Loras](docs/setup.md#loras)). To make your own from your chat logs, see [Training her lora](docs/training.md)
+- **Several models side by side**: named setups in `config/paths.yaml` (see
+  [paths.yaml and switching models](docs/setup.md#pathsyaml-and-switching-models))
+
 From there you can [give her a personality](docs/personality.md), add an [embedding model and
-reranker](docs/setup.md) for better memory, [let her talk in vc](docs/voice.md) or [train her lora](docs/training.md)
-on your own chats.
+reranker](docs/setup.md#better-memory) for better memory or [let her talk in vc](docs/voice.md).
 
 ## Development
 

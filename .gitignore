@@ -43,9 +43,10 @@ dashboard.json
 # eval results saved with evals.replay --json (results.json, new.json, old.json, ...)
 /*.json
 
-# media and models
+# media, models and loras (a turn lora's .gguf.json threshold and a shared lora's persona go with it)
 mp3/
 models/
+loras/
 vmodel/
 llama.cpp/
 *.gguf
@@ -56,10 +57,17 @@ llama.cpp/
 *.onnx
 *.index
 
-# training output, and the bundle uploaded to train on a rented gpu
+# training output, the bundle uploaded to train on a rented gpu, and loras packed up to share
 out_mitski*/
 out_qwen*/
 *_dataset/
 /jackie/
+/*-lora/
 unsloth_compiled_cache/
 *.tar.gz
+*.tgz
+*.zip
+
+# her web proxy: wireproxy and its wireguard config, which holds a private key
+/wireproxy/
+*.conf

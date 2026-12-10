@@ -51,6 +51,7 @@ class ChatLog(Component):
         self.path = app.cfg.paths.data_file("chatlog.db")
         self.db = None
         self.pending = []
+        self.model_checked = False
         self.lock = asyncio.Lock()
 
     @property
@@ -125,8 +126,32 @@ class ChatLog(Component):
         self.db.commit()
         return n
 
+    async def match_model(self):
+        if self.model_checked or self.db is None:
+            return self.model_checked
+        name = await self.memory.embed.settle()
+        if name is None:
+            return False
+        if not name:
+            self.model_checked = True
+            return True
+        row = self.db.execute("SELECT v FROM meta WHERE k = 'embed_model'").fetchone()
+        if row and row[0] != name:
+            n = self.db.execute("UPDATE messages SET vec = NULL WHERE vec IS NOT NULL").rowcount
+            self.pending = [r[0] for r in self.db.execute("SELECT id FROM messages WHERE vec IS NULL")]
+            log.info("her embedding model changed (%s -> %s), reading %d messages again by meaning", row[0], name, n)
+        self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('embed_model', ?)", (name,))
+        self.db.commit()
+        self.model_checked = True
+        return True
+
     async def run(self):
         while True:
+            if self.db is not None:
+                try:
+                    await self.match_model()
+                except Exception:
+                    log.warning("checking her embedding model failed", exc_info=True)
             await asyncio.sleep(EMBED_EVERY)
             if self.db is None:
                 continue
@@ -138,7 +163,7 @@ class ChatLog(Component):
 
     async def embed_pending(self):
         embed = self.memory.embed
-        if not (embed.active and self.pending):
+        if not (embed.active and self.pending and self.model_checked):
             if self.db is not None:
                 self.db.commit()
             return
@@ -206,6 +231,8 @@ class ChatLog(Component):
         if not self.on or self.db is None or user is None or not (query or "").strip():
             return []
         now = now or time.time()
+        if not self.model_checked and self.memory.embed.active:
+            await self.match_model()
         await self.embed_pending()
         rows = self._candidates(user.id, now, channel)
         if not rows:
@@ -227,7 +254,7 @@ class ChatLog(Component):
             for rank, i in enumerate(then[:TIME_CANDIDATES]):
                 ranks[i] = ranks.get(i, 0.0) + trust["time"] / (RRF + rank)
         cos = {}
-        embedded = [i for i, r in enumerate(rows) if r[7]]
+        embedded = [i for i, r in enumerate(rows) if r[7]] if self.model_checked else []
         qv = await self.memory.embed.query(cut(query, 1200)) if embedded and self.memory.embed.active else None
         if qv is not None:
             import numpy as np

@@ -89,6 +89,7 @@ command                     alias   what it does
 !pfp every <h> [max h]              how often she changes it: a fixed number of hours, or a random time in a range
 !pfp on / off                       whether she changes it by herself
 !pfp from search|danbooru           where the pictures come from
+!sessions                   !ses    which discord app her session shows up as (SESSION_CLIENT), and any other sessions on her account that show by her name too (also !device)
 !stats                      !st     uptime, reply latency (p50/p95), llm calls per reply, time per stage, fallbacks (also !status)
 !models                     !mdl    the models and loras she has loaded right now and what each is for (asks the servers live)
 !maintenance [servers]      !mt     pause chatting and run her memory work now (see below), servers: also look around every server

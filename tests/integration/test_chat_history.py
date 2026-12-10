@@ -69,7 +69,11 @@ async def test_embeddings_find_it_by_meaning(world):
     async def call(texts):
         return [[1.0, 0.0] if any(w in t for w in ("dog", "puppy", "pet")) else [0.0, 1.0] for t in texts]
 
+    async def served():
+        return "Qwen3-Embedding-0.6B-Q8_0.gguf"
+
     embed._call = call
+    embed.server_model = served
     anna = world.people["anna"]
     await said(world, anna, "just got a new puppy!!", 3000)
     await said(world, anna, "ranked later?", 2000)
@@ -115,3 +119,58 @@ async def test_a_reranker_that_scores_everything_the_same_is_turned_off(world, m
 
     reranker.get_http = lambda: Http()
     assert await reranker.rank("q", ["a", "b"]) is None and not reranker.active
+
+
+async def test_a_new_embedding_model_reads_her_history_again(world):
+    log = history(world)
+    embed = world.app.memory.embed
+    embed.url = "http://embed.test"
+    model = {"name": "Qwen3-Embedding-0.6B-Q8_0.gguf"}
+    calls = []
+
+    async def call(texts):
+        calls.append(list(texts))
+        return [[1.0, 0.0] for _ in texts]
+
+    async def served():
+        return model["name"]
+
+    embed._call = call
+    embed.server_model = served
+    anna = world.people["anna"]
+    await said(world, anna, "just got a new puppy!!", 3000)
+    await log.search(anna, "pet")
+    assert log.db.execute("SELECT COUNT(*) FROM messages WHERE vec IS NULL").fetchone()[0] == 0
+    embed.cache["x"] = "old"
+    model["name"] = "Qwen3-Embedding-4B-Q4_K_M.gguf"
+    log.model_checked = False
+    embed.checked = False
+    assert await log.match_model() is True
+    assert log.db.execute("SELECT COUNT(*) FROM messages WHERE vec IS NULL").fetchone()[0] == 1
+    assert embed.cache == {} and embed.served == "Qwen3-Embedding-4B-Q4_K_M.gguf"
+    before = len(calls)
+    await log.embed_pending()
+    assert len(calls) == before + 1
+    assert log.db.execute("SELECT v FROM meta WHERE k = 'embed_model'").fetchone()[0] == model["name"]
+
+
+async def test_the_same_model_after_a_restart_reads_nothing_again(world):
+    log = history(world)
+    embed = world.app.memory.embed
+    embed.url = "http://embed.test"
+
+    async def call(texts):
+        return [[1.0, 0.0] for _ in texts]
+
+    async def served():
+        return "Qwen3-Embedding-0.6B-Q8_0.gguf"
+
+    embed._call = call
+    embed.server_model = served
+    anna = world.people["anna"]
+    await said(world, anna, "hello there friend", 3000)
+    await log.search(anna, "hi")
+    log.model_checked = False
+    embed.checked = False
+    await log.match_model()
+    assert log.db.execute("SELECT COUNT(*) FROM messages WHERE vec IS NULL").fetchone()[0] == 0

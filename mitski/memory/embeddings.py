@@ -53,6 +53,8 @@ class Embedder:
         self.dirty = False
         self.broken = None
         self.fails = 0
+        self.served = ""
+        self.checked = False
 
     @property
     def active(self):
@@ -71,13 +73,52 @@ class Embedder:
         data = self.file.load()
         if isinstance(data, dict) and data.get("dims") == self.dims and data.get("model") == self.model:
             self.cache = data.get("v", {})
+            self.served = str(data.get("served") or "")
 
     def snapshot(self, keep=None):
         if keep is not None:
             alive = {_key(t) for t in keep}
             self.cache = {k: v for k, v in self.cache.items() if k in alive}
         self.dirty = False
-        return json.dumps({"model": self.model, "dims": self.dims, "v": self.cache})
+        return json.dumps({"model": self.model, "dims": self.dims, "served": self.served, "v": self.cache})
+
+    async def server_model(self):
+        if self.model:
+            return self.model
+        http = self.get_http()
+        if http is None:
+            return None
+        try:
+            async with http.get(f"{self.url}/v1/models", timeout=aiohttp.ClientTimeout(total=10)) as r:
+                if r.status != 200:
+                    return ""
+                data = await r.json(content_type=None)
+        except ValueError:
+            return ""
+        except Exception:
+            return None
+        rows = (data.get("data") or data.get("models") or []) if isinstance(data, dict) else []
+        first = rows[0] if rows and isinstance(rows[0], dict) else {}
+        return str(first.get("id") or first.get("name") or first.get("model") or "").strip()
+
+    async def settle(self):
+        if not self.active:
+            return None
+        name = await self.server_model()
+        if name is None:
+            return None
+        if not name:
+            self.checked = True
+            return ""
+        if self.served and name != self.served:
+            log.info("her embedding model changed (%s -> %s), her memory gets read again by meaning", self.served, name)
+            self.cache = {}
+            self.dirty = True
+        if name != self.served:
+            self.served = name
+            self.dirty = True
+        self.checked = True
+        return name
 
     def write(self, text):
         write_atomic(self.file.path, text)
@@ -105,6 +146,8 @@ class Embedder:
     async def docs(self, texts):
         if not self.active:
             return None
+        if not self.checked:
+            await self.settle()
         got = {_key(t): self.cache[_key(t)] for t in texts if _key(t) in self.cache}
         missing = list(dict.fromkeys(t for t in texts if _key(t) not in got))
         try:

@@ -364,8 +364,8 @@ def export_lora_gguf(lora_dir, name="mitski-lora-f16.gguf"):
         print(f"saved lora gguf -> {out}")
         if FMT.name == "qwen4":
             print(
-                "qwen4 ggufs differ in whether attn_qkv and attn_gate are one tensor: mitski-llm fits the lora to "
-                "the model it runs on at launch (python -m training.fit_lora <lora> --base <model.gguf>)"
+                "qwen4 ggufs differ in whether attn_qkv and attn_gate are one tensor: fit the lora to the model you "
+                "run it on before loading it (python -m training.fit_lora <lora> --base <model.gguf>)"
             )
         return out
     print(

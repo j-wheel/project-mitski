@@ -74,6 +74,7 @@ from mitski.social.avatar import SelfProfile
 from mitski.social.away import Away
 from mitski.social.blocking import Blocking
 from mitski.social.body import Body
+from mitski.social.device import Device
 from mitski.social.dms import DirectMessages
 from mitski.social.feelings import Feelings
 from mitski.social.owner import Owner
@@ -204,6 +205,7 @@ class App:
         self.scheduler = ReminderScheduler(self)
         self.sleep = SleepCycle(self)
         self.routine = Routine(self)
+        self.device = Device(self)
 
         self.relay = RelayLog(self)
         self.admin = AdminCommands(self)
@@ -272,6 +274,14 @@ class App:
             self.voice.call_ended(call)
 
         @client.event
+        async def on_session_create(session):
+            self.device.saw(session, "opened")
+
+        @client.event
+        async def on_session_delete(session):
+            self.device.saw(session, "closed")
+
+        @client.event
         async def on_relationship_add(relationship):
             self.blocking.relationship(relationship)
             self.dms.friend_request(relationship)
@@ -323,6 +333,7 @@ class App:
         await self.profiles.apply()
         for line in startup_report(self):
             log.info("%s", line)
+        self.device.report()
         status, body = await self.llm.health()
         server = "her model's server" if self.llm.openai else "llama-server"
         if status is None:
@@ -352,6 +363,7 @@ class App:
             ("voice", self.voice.run()),
             ("sleep", self.sleep.run()),
             ("routine", self.routine.run()),
+            ("device", self.device.run()),
             ("feelings", self.feelings.run()),
             ("custom-status", self.custom_status.run()),
             ("twitter", self.twitter.run()),

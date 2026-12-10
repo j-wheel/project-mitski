@@ -454,6 +454,9 @@ class AdminCommands(Component):
             log.info("%s: %s", call.name, line)
         return []
 
+    async def _sessions(self, call):
+        return self.app.device.lines()
+
     async def _wordle(self, call):
         words = call.rest.split()
         if words and words[0].lower() == "status":

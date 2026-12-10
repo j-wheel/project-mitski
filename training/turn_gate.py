@@ -63,7 +63,7 @@ async def embed_all(texts, cfg):
                 got = await embedder.vectors(batch)
                 if got is None:
                     save_cache(cache) if cache else None
-                    sys.exit(f"the embedding server at {cfg.MEMORY_EMBED_URL} isn't answering (mitski-embed)")
+                    sys.exit(f"the embedding server at {cfg.MEMORY_EMBED_URL} isn't answering, start it first")
                 for t, v in zip(batch, got, strict=True):
                     cache[key(t)] = np.asarray(v, dtype=np.float16)
                 done = i + len(batch)

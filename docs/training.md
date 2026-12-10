@@ -40,7 +40,7 @@ the best checkpoint.
 
 A style is one person's messages and everything made from them, so she can have more than one lora (say `red` and
 `rene`) without their files mixing. `style:` in `config/paths.yaml` picks one, `MITSKI_STYLE=<name>` overrides it for
-one run, and `mitski-style <name>` switches it. Each style keeps its own:
+one run. Each style keeps its own:
 
 ```
 data/styles/<style>/messages.jsonl      her scraped messages (the scraper writes here)
@@ -71,7 +71,7 @@ Training follows `PROMPT_FORMAT`: with `"qwen4"` it trains on `Qwen/Qwen4-35B-A3
 like on a rented GPU. `train.jsonl` doesn't depend on the model, so `prep_data` doesn't need running again.
 
 The `qwen4` setup in `paths.yaml` sets `lora_out` to `out_qwen4/{style}`, so a Qwen4 lora never overwrites the Qwen3.8 one,
-and `llm_lora` / `llm_turns_lora` already point there: `mitski-llm` loads them once they exist. Following Unsloth's
+and `llm_lora` / `llm_turns_lora` already point there, so a launch script can load them once they exist. Following Unsloth's
 Qwen4 guide, only the attention layers get a lora. The experts, the n-gram embedding and vision stay frozen.
 
 Qwen4-35B-A3B is 57B weights with its n-gram embedding, 114GB in bf16, so it doesn't fit a 24GB card. 4-bit isn't
@@ -91,12 +91,12 @@ Some Qwen4 ggufs (Unsloth's) store each linear-attention layer's `in_proj_qkv` a
 refuses it ("LoRA tensor ... does not exist in base model"). `python -m training.fit_lora <lora.gguf> --base
 <model.gguf>` joins them into one lora of twice the rank, which changes the model exactly the same way, but only
 where that model has them joined, and checks every tensor against it. Training leaves the lora as llama.cpp writes
-it, and `mitski-llm` runs this before every launch against the model it's about to load, so the same lora works on
-either kind of gguf. The original is kept as `.unfused.gguf`.
+it, so run this once against the model you'll load it on (a launch script can do it before every start), and the
+same lora works on either kind of gguf. The original is kept as `.unfused.gguf`.
 
 The same goes for other Qwen4 variants. For `synthetic0x/Qwen4-35B-A3B-Heretic` (the same model with refusals
-edited out), train with `MITSKI_TRAIN_BASE=qwen4-heretic` and run it with the `qwen4h` setup in `paths.yaml`
-(`mitski-use qwen4h`). A lora from the plain Qwen4 loads on it too, but fits best on the model it was trained on.
+edited out), train with `MITSKI_TRAIN_BASE=qwen4-heretic` and run it with a setup for it in `paths.yaml` (see
+[paths.yaml and switching models](setup.md#pathsyaml-and-switching-models)). A lora from the plain Qwen4 loads on it too, but fits best on the model it was trained on.
 
 ### Qwen3.5-9B loras
 

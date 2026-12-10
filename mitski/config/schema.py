@@ -178,6 +178,33 @@ SECTIONS = (
                 "each time (data/status.json). discord allows 128 characters",
             ),
             Option("STATUS_AUTO_MIN", 60, "minutes between new custom statuses"),
+            Option(
+                "SESSION_CLIENT",
+                "web",
+                'which discord app her session shows up as, the icon by her name: "web" (a browser, how she always '
+                'connected), "pc" (the windows app), "mac", "linux" (the desktop app), "phone" (the iphone app), "xbox" '
+                '(the console app) or "auto" (her phone when her routine has her out, SESSION_HOME at home, '
+                "SESSION_GAMING while she games). one login token showing up as different devices is unusual for "
+                "discord, so anything but web carries some risk of the account being flagged",
+                choices=("web", "pc", "mac", "linux", "phone", "xbox", "auto"),
+            ),
+            Option(
+                "SESSION_HOME",
+                "pc",
+                'with SESSION_CLIENT "auto", what she uses at home: "pc", "web", "mac" or "linux"',
+                choices=("pc", "web", "mac", "linux"),
+            ),
+            Option(
+                "SESSION_GAMING",
+                "",
+                'with SESSION_CLIENT "auto", what she uses while she games: "pc", "web", "mac", "linux" or "xbox". '
+                "empty = the same as SESSION_HOME",
+            ),
+            Option(
+                "SESSION_SWITCHES_PER_DAY",
+                6,
+                'with SESSION_CLIENT "auto", the most times a day she switches apps. each switch reconnects her',
+            ),
         ),
     ),
     Section(

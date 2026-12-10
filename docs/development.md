@@ -29,7 +29,7 @@ python tools/measure_her.py other.jsonl --json numbers.json
 
 `tools/bench_llm.py` measures how fast she writes with and without MTP speculative decoding on your own setup: her
 model's `-mtp` twin, her slots, lora, sampling settings and prompts. It starts its own llama-server on port 5199,
-so stop hers first (`mitski-down`), and prints tokens per second for her replies and for helper jobs, how many
+so stop hers first, and prints tokens per second for her replies and for helper jobs, how many
 drafted tokens were accepted, and the VRAM used:
 
 ```

@@ -204,7 +204,7 @@ How all of this works is in [Her memory](memory.md).
   going around it. At start the log shows the ip her traffic leaves from, and warns if that's your own. For a
   WireGuard VPN like Mullvad, [wireproxy](https://github.com/windtf/wireproxy) runs the VPN connection for her
   alone and offers it as `socks5://127.0.0.1:25344`. Set `wireproxy` and `wireproxy_config` in `config/paths.yaml`
-  and `mitski-up` starts it in its own pane
+  so a launch script can start it next to her
 - Knows the songs people share (`MUSIC_INFO`): for spotify and apple music links, and songs on youtube, she gets the
   lyrics (lrclib.net), the bpm, album and year (deezer) and, with a free `LASTFM_KEY` in `config/keys.yaml`, its tags
   and a short blurb, so she can actually talk about the song
@@ -246,6 +246,19 @@ How all of this works is in [Her memory](memory.md).
   stuck in her head, now and then something about her day or the game she's on), never one of her last 10. One that glues two
   things together ("x + y rn"), has a clock time, reuses a phrase from her last 12 or names someone she knows is
   thrown out and she tries another idea, up to 3 times, then keeps the old one and tries again in 10 minutes.
+- Shows up as the discord app you pick (`SESSION_CLIENT`), the icon by her name: `web` (a browser, the default and
+  how she always connected), `pc` (the windows app), `mac` or `linux` (the desktop app), `phone` (the iphone app),
+  `xbox` (the console app), or `auto`, which follows her routine: her phone while she's out (classes, work,
+  errands), `SESSION_HOME` at home, `SESSION_GAMING` while she games, and no change while she's asleep. Every part of
+  the session matches the app (the gateway's client details and the headers on every request), taken from the same
+  source discord.py-self already uses. There's no android or playstation: that source has no profile for them, and a
+  guessed one would make her session look wrong. A switch reconnects her, so `auto` only switches once she's wanted
+  the other app for 20 minutes, never while she's in a conversation, and at most `SESSION_SWITCHES_PER_DAY` times a
+  day. One login token showing up as different devices isn't how real accounts look, so anything but `web` carries
+  some risk of discord flagging the account, and the network layer underneath still looks like chrome
+- Only her own session is hers to change: any other session on her account (a browser or app logged in as her, the
+  wordle browser mid-game, an old copy of the bot still running) shows its own icon by her name. At start the log
+  lists them, it says when one opens or closes, and `!sessions` shows them any time
 - Uses the server's emojis and stickers, reacts to messages, sends gifs (giphy). When her reply has a reaction written
   into it (`[reaction: 😂]`, `[reacts with :kek:]`), she really reacts with it on the message she's answering
   instead of sending the text, and when she can't (`REACTIONS` off, the hourly limit, nothing to react to) it's left

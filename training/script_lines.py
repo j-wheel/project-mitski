@@ -537,7 +537,7 @@ def main():
     api_key = getattr(cfg, "LLM_KEY", "") or ""
     model = getattr(cfg, "LLM_MODEL", "") or ""
     if not reachable(base, api_key):
-        sys.exit(f"no model answering at {base} (LLM_URL in config/mitski.yaml), start it first (mitski-llm)")
+        sys.exit(f"no model answering at {base} (LLM_URL in config/mitski.yaml), start it first")
     lora = loras_off(base)
     print(f"writing the other side with {base}" + (", her loras off" if lora else ""))
     sessions = []

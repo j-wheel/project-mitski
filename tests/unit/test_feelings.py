@@ -171,8 +171,9 @@ def test_only_messages_said_to_her_count_and_friends_only_for_going_after_her_fr
 def test_a_message_not_said_to_her_never_stings(make):
     f = make()
     d = person(f, ANNA)
+    before = f.mood.level("irritated")
     f.heard(NS(author=NS(id=ANNA, display_name="anna"), content="ur so annoying stfu"), aimed=False)
-    assert f.regard(d)["hurt"] == 0 and f.mood.level("irritated") == 0
+    assert f.regard(d)["hurt"] == 0 and f.mood.level("irritated") == before
 
 
 def test_a_gut_reaction_then_the_judgment_doesnt_count_the_same_insult_twice(make):
