@@ -17,20 +17,7 @@ class Memory(NotesMixin, RecallMixin, CommandsMixin, PeopleStore):
     def __init__(self, app):
         self.app = app
         cfg = app.cfg
-        self.enabled = cfg.MEMORY
-        self.notes = cfg.MEMORY_NOTES
-        self.notes_every = cfg.NOTES_EVERY
-        self.min_gap = cfg.NOTES_MIN_GAP
-        self.idle = cfg.NOTES_IDLE_MIN * 60
-        self.max_per_hour = cfg.NOTES_MAX_PER_HOUR
-        self.overhear = cfg.NOTES_OVERHEAR
-        self.overhear_every = cfg.NOTES_OVERHEAR_EVERY
-        self.facts_max = cfg.FACTS_MAX
-        self.facts_in_prompt = cfg.FACTS_IN_PROMPT
-        self.self_notes = cfg.SELF_NOTES
-        self.self_max = cfg.SELF_MAX
-        self.episodes_max = cfg.EPISODES_MAX
-        self.reflect_every = cfg.REFLECT_EVERY
+        self.apply_settings()
         self.db = PeopleDB(
             cfg.paths.data_file("memory.db"),
             legacy_people=cfg.paths.data_file("memory.json"),
@@ -51,6 +38,23 @@ class Memory(NotesMixin, RecallMixin, CommandsMixin, PeopleStore):
         self.update_times = deque()
         self.recalled = BoundedDict(200)
         self.reflecting = set()
+
+    def apply_settings(self):
+        cfg = self.app.cfg
+        self.enabled = cfg.MEMORY
+        self.notes = cfg.MEMORY_NOTES
+        self.notes_every = cfg.NOTES_EVERY
+        self.min_gap = cfg.NOTES_MIN_GAP
+        self.idle = cfg.NOTES_IDLE_MIN * 60
+        self.max_per_hour = cfg.NOTES_MAX_PER_HOUR
+        self.overhear = cfg.NOTES_OVERHEAR
+        self.overhear_every = cfg.NOTES_OVERHEAR_EVERY
+        self.facts_max = cfg.FACTS_MAX
+        self.facts_in_prompt = cfg.FACTS_IN_PROMPT
+        self.self_notes = cfg.SELF_NOTES
+        self.self_max = cfg.SELF_MAX
+        self.episodes_max = cfg.EPISODES_MAX
+        self.reflect_every = cfg.REFLECT_EVERY
 
     @property
     def think_on(self):

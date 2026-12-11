@@ -62,6 +62,11 @@ def strip_html(text):
     return html.unescape(re.sub(r"<[^>]+>", "", text or "")).strip()
 
 
+DDG_IMAGE_TRIES = 3
+DDG_RETRY_SEC = 1.5
+NO_RESULTS = re.compile(r"no results found", re.I)
+
+
 class WebSearch(Component):
     def __init__(self, app):
         super().__init__(app)
@@ -193,9 +198,7 @@ class WebSearch(Component):
     async def _image_rows(self, query, n, level="strict"):
         safe = SAFE_SEARCH[level]
         if self.provider == "ddg":
-            rows = await asyncio.wait_for(
-                asyncio.to_thread(lambda: self._ddgs().images(query, safesearch=safe["ddg"], max_results=n)), 30
-            )
+            rows = await self._ddg_images(query, safe["ddg"], n)
             return [
                 {
                     "url": r.get("image"),
@@ -251,6 +254,22 @@ class WebSearch(Component):
                 if len(rows) < 10 or len(out) >= n:
                     break
             return out
+        return []
+
+    async def _ddg_images(self, query, safe, n):
+        failure = None
+        for attempt in range(DDG_IMAGE_TRIES):
+            if attempt:
+                await asyncio.sleep(DDG_RETRY_SEC * attempt)
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(lambda: self._ddgs().images(query, safesearch=safe, max_results=n)), 30
+                )
+            except Exception as e:
+                if NO_RESULTS.search(str(e)):
+                    return []
+                failure = e
+        log.warning("ddg image search for %r failed %d times: %s", query, DDG_IMAGE_TRIES, cut(str(failure), 200))
         return []
 
     async def _ddg(self, query):

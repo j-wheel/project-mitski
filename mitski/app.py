@@ -15,6 +15,7 @@ from mitski.admin.relay import RelayLog
 from mitski.brain.planner import Brain
 from mitski.brain.search import WebSearch
 from mitski.brain.tools import Toolbox
+from mitski.chat.acks import Acks
 from mitski.chat.addressing import Addressing
 from mitski.chat.ambient import Ambient
 from mitski.chat.blacklist import Blacklist
@@ -24,6 +25,7 @@ from mitski.chat.drafts import DraftFilter
 from mitski.chat.drift import DriftCheck
 from mitski.chat.gate import TurnGate
 from mitski.chat.messages import MessageView, short_name
+from mitski.chat.pace import ReplyPace
 from mitski.chat.pipeline import ReplyPipeline
 from mitski.chat.policy import ContentPolicy
 from mitski.chat.practice import Practice
@@ -37,6 +39,7 @@ from mitski.chat.style import Style
 from mitski.chat.thoughts import InnerThoughts
 from mitski.chat.threads import Threads
 from mitski.chat.turnlog import TurnLog
+from mitski.config.schema import NEEDS_RELOAD
 from mitski.core import logs, webproxy
 from mitski.core.clock import Clock
 from mitski.core.identity import Identity
@@ -46,7 +49,7 @@ from mitski.core.tasks import Background
 from mitski.dashboard.activity import Activity
 from mitski.dashboard.server import Dashboard
 from mitski.games.wordle import WordlePlayer
-from mitski.llm.client import LlamaClient
+from mitski.llm.client import Breaker, LlamaClient
 from mitski.llm.gpu import GpuLock
 from mitski.llm.helper import HelperModel
 from mitski.media.emojis import Emojis
@@ -77,6 +80,7 @@ from mitski.social.body import Body
 from mitski.social.device import Device
 from mitski.social.dms import DirectMessages
 from mitski.social.feelings import Feelings
+from mitski.social.nicknames import ServerNicknames
 from mitski.social.owner import Owner
 from mitski.social.presence import Profiles
 from mitski.social.privacy import PrivacyCommands
@@ -87,6 +91,7 @@ from mitski.social.sleep import SleepCycle
 from mitski.social.status import CustomStatus
 from mitski.social.twitter import Twitter
 from mitski.vision.avatars import ProfilePictures
+from mitski.vision.frames import FrameGrabber
 from mitski.vision.service import Vision
 from mitski.voice.service import Voice
 
@@ -112,6 +117,41 @@ def make_client(profiles):
     return discord.Client(intents=intents)
 
 
+STYLE_KEYS = frozenset(
+    {"SLANG", "LOWERCASE", "NO_APOSTROPHES", "SPLIT_CHANCE", "STRETCH_CHANCE", "FLAIR_CHANCE", "MAX_LINES"}
+)
+MEMORY_KEYS = frozenset(
+    {
+        "MEMORY",
+        "MEMORY_NOTES",
+        "NOTES_EVERY",
+        "NOTES_MIN_GAP",
+        "NOTES_IDLE_MIN",
+        "NOTES_MAX_PER_HOUR",
+        "NOTES_OVERHEAR",
+        "NOTES_OVERHEAR_EVERY",
+        "FACTS_MAX",
+        "FACTS_IN_PROMPT",
+        "SELF_NOTES",
+        "SELF_MAX",
+        "EPISODES_MAX",
+        "REFLECT_EVERY",
+    }
+)
+AWAY_KEYS = frozenset(
+    {
+        "SLEEP_MODE",
+        "SLEEP_CHANCE",
+        "SLEEP_HOURS",
+        "SLEEP_MAX_PER_DAY",
+        "SLEEP_NIGHT_BOOST",
+        "SLEEP_BYE_CHANCE",
+        "SLEEP_CHECK_SEC",
+    }
+)
+REMINDER_KEYS = frozenset({"REMINDERS", "REMINDERS_MAX_PER_USER", "REMINDERS_MAX_DAYS"})
+
+
 class App:
     def __init__(self, cfg, client=None):
         self.cfg = cfg
@@ -127,7 +167,7 @@ class App:
 
         self.clock = Clock(cfg.TIMEZONE)
         self.metrics = Metrics(cfg.METRICS_WINDOW)
-        self.tasks = Background()
+        self.tasks = Background(lambda: self.going_down)
         self.gpu = GpuLock(quiet=cfg.BACKGROUND_QUIET_SEC)
         self.state = ChatState(cfg)
         self.tracker = Tracker()
@@ -186,6 +226,8 @@ class App:
         self.reactions = Reactions(self)
         self.extras = Extras(self)
         self.media_filter = MediaFilter(self)
+        self.pace = ReplyPace(self)
+        self.acks = Acks(self)
         self.images = ImagePoster(self)
         self.avatars = ProfilePictures(self)
         self.wordle = WordlePlayer(self)
@@ -206,6 +248,7 @@ class App:
         self.sleep = SleepCycle(self)
         self.routine = Routine(self)
         self.device = Device(self)
+        self.nicknames = ServerNicknames(self)
 
         self.relay = RelayLog(self)
         self.admin = AdminCommands(self)
@@ -331,6 +374,7 @@ class App:
                     n.lower() for m in guild.members for n in (short_name(m), m.name)
                 )
         await self.profiles.apply()
+        self.memory.check_names()
         for line in startup_report(self):
             log.info("%s", line)
         self.device.report()
@@ -364,6 +408,7 @@ class App:
             ("sleep", self.sleep.run()),
             ("routine", self.routine.run()),
             ("device", self.device.run()),
+            ("nicknames", self.nicknames.run()),
             ("feelings", self.feelings.run()),
             ("custom-status", self.custom_status.run()),
             ("twitter", self.twitter.run()),
@@ -390,6 +435,9 @@ class App:
         self.self_profile.load()
         self.policy.load()
         self.media_filter.load()
+        self.nicknames.load()
+        self.pace.load()
+        self.acks.load()
         self.wordle.load()
         self.servers.load()
         self.knowledge.load()
@@ -471,6 +519,7 @@ class App:
                 await self.voice.leave("shutting down")
             except Exception:
                 log.debug("leaving vc on shutdown didn't work", exc_info=True)
+        await self.tasks.cancel_all()
         try:
             await self.save()
         except (OSError, sqlite3.Error):
@@ -492,10 +541,49 @@ class App:
             out.append(self.downtime.working)
         return out
 
+    @property
+    def going_down(self):
+        closed = getattr(getattr(self, "client", None), "is_closed", None)
+        return self.stopping or (callable(closed) and bool(closed()))
+
+    def settings_changed(self, key):
+        if key in NEEDS_RELOAD:
+            return "reload"
+        cfg = self.cfg
+        if key in STYLE_KEYS:
+            self.style = Style(cfg)
+        elif key in MEMORY_KEYS:
+            self.memory.apply_settings()
+        elif key in AWAY_KEYS:
+            self.away.apply_settings()
+        elif key in REMINDER_KEYS:
+            self.reminders.apply_settings()
+        elif key == "ROUTINE" or key.startswith("ROUTINE_"):
+            self.routine.apply_settings()
+        elif key.startswith("HER_"):
+            self.identity.__init__(cfg)
+        elif key == "NAME_TRIGGERS":
+            self.addressing.apply_settings()
+        elif key == "OWNER_ID":
+            self.owner.id = int(cfg.OWNER_ID or 0)
+        elif key == "MEMORY_THINK_TOKENS":
+            self.helper.think_tokens = cfg.MEMORY_THINK_TOKENS
+        elif key in ("LLM_PAUSE_AFTER", "LLM_PAUSE_SEC"):
+            self.llm.breaker = Breaker(cfg.LLM_PAUSE_AFTER, cfg.LLM_PAUSE_SEC)
+        elif key in ("VISION_FRAMES", "VISION_MAX_SIDE"):
+            self.vision.grabber = FrameGrabber(cfg.VISION_FRAMES, cfg.VISION_MAX_SIDE)
+        elif key == "VISION_MAX_MB":
+            self.vision.max_bytes = int(cfg.VISION_MAX_MB * 1024 * 1024)
+        elif key in ("SEARCH_PROVIDER", "SEARXNG_URL"):
+            self.search.provider = self.search._pick_provider()
+        elif key == "VOICE_MODE":
+            self.voice.check()
+        return "now"
+
     def reload_soon(self, delay=1.5):
         self.reload_requested = True
         loop = asyncio.get_running_loop()
-        loop.call_later(delay, lambda: loop.create_task(self.client.close()))
+        loop.call_later(delay, lambda: loop.create_task(self.shut_down()))
 
     def save_from_thread(self, timeout=4.0):
         loop = self.loop

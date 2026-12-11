@@ -259,9 +259,11 @@ class Settings:
     def save_list(self, key, values):
         body, newline = read_text(self.paths.config)
         lines = body.split("\n")
-        comment = LIVE_LISTS.get(key, "")
-        line = f"{key}: [{', '.join(str(v) for v in values)}]" + (f" # {comment}" if comment else "")
         span = yaml_key_span(lines, key)
+        kept = (_comment_of(lines[span[1] - 1]) or _comment_of(lines[span[0]])) if span else ""
+        line = f"{key}: [{', '.join(str(v) for v in values)}]" + (
+            f" {kept}" if kept else f" # {LIVE_LISTS[key]}" if LIVE_LISTS.get(key) else ""
+        )
         if span:
             lines[span[0] : span[1]] = [line]
         else:

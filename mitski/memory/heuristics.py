@@ -38,8 +38,18 @@ HER_NICK = [
         re.I,
     ),
     re.compile(r"\bfrom now on (?:you'?re|ur|your name is|ur name is|you are|u are|ur called) " + NAME_WORD, re.I),
-    re.compile(r"\b(?:your|ur) (?:new )?(?:nickname|nick|name) is (?:now )?" + NAME_WORD, re.I),
+    re.compile(r"\b(?:your|ur) (?:new (?:nickname|nick|name)|nickname|nick) is (?:now )?" + NAME_WORD, re.I),
 ]
+
+
+SPEAKS_OF_SELF = re.compile(r"\b(?:i|i'm|im|i've|ive|i'd|id|my|me|mine|myself)\b", re.I)
+
+
+NOT_MY_NAME = re.compile(
+    r"\b(?:that'?s|thats|it'?s|its) not (?:my|me) name\b|\bwrong name\b|\bwho(?:'s| is|s) that\b|"
+    r"\b(?:my name|i)(?:'m|m| am| is|s)? not\s+" + NAME_WORD + r"|\bwho(?:'s| is|s)\s+" + NAME_WORD,
+    re.I,
+)
 
 
 NOT_A_NAME = set(

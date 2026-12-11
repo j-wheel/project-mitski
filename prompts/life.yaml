@@ -34,6 +34,10 @@ seen_late: >-
   You only just saw this, {how_long} after they sent it, because you were {doing}. Only bring that up if it fits, no
   big apology.
 
+# she only got to the message late, taking her time (her reply pace there). fills in: {how_long}
+seen_late_plain: >-
+  You're only getting to this now, {how_long} after they sent it. Only bring that up if it fits, no big apology.
+
 # her notes when she says bye before going away. fills in: {time}
 heading_off: |-
   (notes only you can see, for your next message)

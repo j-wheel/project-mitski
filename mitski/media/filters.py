@@ -10,8 +10,8 @@ LEVELS = (STRICT, MODERATE, OFF)
 ABOUT = {
     STRICT: "safe search on: gifs up to pg, images with safe search strict",
     MODERATE: "gifs up to pg-13, images with safe search moderate",
-    OFF: "no filter: gifs up to r and images unfiltered, only in age-restricted channels where everyone is a known "
-    "adult (moderate everywhere else)",
+    OFF: "no filter: gifs up to r and images unfiltered, nsfw included, wherever ADULT_CONTENT allows explicit stuff "
+    "and nobody in the chat is a minor (moderate everywhere else)",
 }
 GIPHY = {STRICT: "pg", MODERATE: "pg-13", OFF: "r"}
 
@@ -50,13 +50,27 @@ class MediaFilter(Component):
         policy = self.app.policy
         if policy.mode(channel) == SAFE:
             return STRICT
-        if getattr(channel, "guild", None) is None or policy.minors_here(channel):
-            return MODERATE
-        is_nsfw = getattr(channel, "is_nsfw", None)
-        return OFF if callable(is_nsfw) and is_nsfw() else MODERATE
+        return OFF if policy.adult_ok(channel, minors=policy.minors_here(channel)) else MODERATE
 
     def level(self, channel):
         return lower(self.chosen(self.app.policy.key_of(channel)), self.cap(channel))
+
+    def capped_by(self, channel):
+        chosen, level = self.chosen(self.app.policy.key_of(channel)), self.level(channel)
+        if LEVELS.index(level) >= LEVELS.index(chosen):
+            return ""
+        policy, setting = self.app.policy, self.cfg.ADULT_CONTENT
+        if policy.mode(channel) == SAFE:
+            why = "the chat is in safe mode"
+        elif getattr(channel, "guild", None) is None:
+            why = "it's a dm, and off only counts in server channels"
+        elif setting == "never":
+            why = "ADULT_CONTENT is never"
+        elif policy.minors_here(channel):
+            why = "not everyone talking there is known to be an adult (a minor, or AGE_ASSUME_MINOR)"
+        else:
+            why = "the channel isn't age-restricted (18+) on discord, and ADULT_CONTENT is nsfw_channels"
+        return f"set to {chosen} but it's {level} there: {why}"
 
     def gif_rating(self, channel):
         return GIPHY[self.level(channel)]

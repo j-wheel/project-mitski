@@ -11,7 +11,7 @@ import pytest
 
 import mitski.dashboard.auth as auth
 from mitski.dashboard import views
-from mitski.testing.fakes import FakeDM, FakeMessage, FakeRelationship
+from mitski.testing.fakes import FakeChannel, FakeDM, FakeMessage, FakeRelationship
 
 POST = {"X-Mitski": "1"}
 
@@ -376,6 +376,77 @@ async def test_health_and_saving_from_the_dashboard(world, monkeypatch):
             assert (await r.json())["emoji"] == []
         async with s.get(f"{base}/static/ops.js") as r:
             assert r.status == 200
+    finally:
+        await s.close()
+        await world.app.dashboard.stop()
+
+
+async def test_the_discord_page_gets_every_setting_and_the_pace_in_one_go(world):
+    memes = FakeChannel(world.client, world.guild, "memes")
+    world.app.pace.set(world.guild.id, 5)
+    world.app.pace.set(memes.id, -2)
+    world.app.cfg.muted.add(memes.id)
+    base, s = await serve(world)
+    try:
+        async with s.get(f"{base}/api/browse") as r:
+            data = await r.json()
+        [server] = data["servers"]
+        assert data["pace"] == {"default": 0.0, "low": -30.0, "high": 120.0}
+        assert server["pace"] == 5 and server["her_channels"] == 1 and server["media"] == "strict"
+        assert {"voice_excluded", "sleep_excluded", "no_delay", "away", "members"} <= set(server)
+        by_id = {c["id"]: c for c in server["channels"]}
+        assert by_id[str(memes.id)]["pace"] == -2 and by_id[str(memes.id)]["muted"]
+        assert by_id[str(world.channel.id)]["pace"] is None and not by_id[str(world.channel.id)]["muted"]
+        async with s.get(f"{base}/api/servers") as r:
+            assert (await r.json())["servers"][0]["pace"] == 5
+    finally:
+        await s.close()
+        await world.app.dashboard.stop()
+
+
+async def test_the_panel_can_mute_a_channel_and_set_its_pace(world):
+    base, s = await serve(world)
+    try:
+        for text in (f"mute {world.channel.id}", f"pace 12 {world.channel.id}"):
+            async with s.post(f"{base}/api/command", json={"text": text}, headers=POST) as r:
+                assert r.status == 200, text
+        assert world.channel.id in world.app.cfg.muted and world.app.pace.own(world.channel.id) == 12
+        async with s.post(f"{base}/api/command", json={"text": "mute"}, headers=POST) as r:
+            assert "only works in a discord channel" in (await r.json())["out"][0]
+    finally:
+        await s.close()
+        await world.app.dashboard.stop()
+
+
+async def test_the_overview_shows_what_she_still_has_to_answer(world):
+    anna = world.people["anna"]
+    msg = FakeMessage(world.channel, anna, "mitski u there?", mentions=[world.her])
+    world.app.state.waiting[(world.channel.id, anna.id)] = msg
+    world.app.pace.set(world.channel.id, 3)
+    base, s = await serve(world)
+    try:
+        async with s.get(f"{base}/api/queue") as r:
+            [row] = (await r.json())["waiting"]
+        assert row["author"] == "anna" and row["channel"] == world.channel.name and row["to_her"]
+        assert row["pace"] == "+3m" and row["eta"] == "taking her time here (3 min slower)"
+        assert row["guild_id"] == str(world.guild.id) and not row["dm"]
+    finally:
+        await s.close()
+        await world.app.dashboard.stop()
+
+
+async def test_the_new_pages_are_served(world):
+    base, s = await serve(world)
+    try:
+        async with s.post(f"{base}/api/auth/login", json={"pin": "kitty-123"}, headers=POST) as r:
+            assert r.status == 200
+        async with s.get(f"{base}/") as r:
+            page = await r.text()
+        for script in ("discord.js", "jump.js", "ops.js", "pages.js"):
+            assert f'src="/static/{script}?v=' in page, script
+            async with s.get(f"{base}/static/{script}") as r:
+                assert r.status == 200, script
+        assert "browse.js" not in page and 'id="page-discord"' in page and 'id="jumper"' in page
     finally:
         await s.close()
         await world.app.dashboard.stop()

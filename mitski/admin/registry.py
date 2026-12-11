@@ -18,8 +18,8 @@ GROUPS = (
             Command("addchannel", ("ac", "addchannels"), "<id ...>", "add channels she talks in"),
             Command("delchannel", ("dc", "delchannels", "removechannel"), "<id ...>", "remove channels she talks in"),
             Command("listchannels", ("lc", "listchannel", "channels"), "", "list her channels"),
-            Command("mute", ("mu",), "", "she stops doing anything in this channel"),
-            Command("unmute", ("um",), "", "she picks this channel back up"),
+            Command("mute", ("mu",), "[channel id ...]", "she stops doing anything in this channel (or those)"),
+            Command("unmute", ("um",), "[channel id ...]", "she picks this channel (or those) back up"),
         ),
     ),
     (
@@ -154,6 +154,14 @@ GROUPS = (
             ),
             Command("yesdelay", ("yd", "slow"), "<server ...>", "undo nodelay"),
             Command("listnodelay", ("lnd", "listfast"), "", "servers where she answers as fast as she can"),
+            Command(
+                "pace",
+                ("rp", "replypace"),
+                "<minutes|default> <server, channel, dm or user id ...>",
+                "how long she takes to get to messages there: minutes on top of her usual pace, below 0 sooner "
+                "(default: back to the server's, or REPLY_PACE_MIN)",
+            ),
+            Command("paces", ("rpl", "listpace"), "", "every server, channel and dm with a reply pace of its own"),
         ),
     ),
     (
@@ -203,6 +211,23 @@ GROUPS = (
                 "[now | char <name> | <from> | every <h> [max h] | on | off]",
                 "her profile picture: what it is, change it now, which character, how often, or turn changing it on/off",
             ),
+            Command(
+                "nick",
+                ("nk", "nickname"),
+                "<server id> <nickname | off | auto>",
+                "her nickname in a server (only her server profile): set it, off to clear it, auto to let her pick one",
+            ),
+            Command(
+                "nicks", ("nkl", "nicknames"), "", "her nickname in every server, and when she'll think of a new one"
+            ),
+            Command(
+                "freezem",
+                ("fzm", "freezememory"),
+                "[user id ...]",
+                "freeze her memory of someone: she keeps what she knows but learns and changes nothing more (no ids: "
+                "who's frozen)",
+            ),
+            Command("unfreezem", ("ufm", "unfreezememory"), "<user id ...>", "let her memory of them change again"),
             Command(
                 "sessions",
                 ("ses", "device"),

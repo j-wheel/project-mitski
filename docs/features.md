@@ -68,9 +68,19 @@ has a comment explaining it.
   no read or typing delays, no "is typing", no waiting for people to finish, no pauses between her messages, no
   slowing down in busy chats, and her routine never keeps her busy or asleep there. Her replies there go first on the
   GPU, like direct ones. What she says and how she types it don't change, and dms stay as they are
+- Can take her time, or be quicker, per server, channel or dm (`!pace`, or the slider in the web UI's Discord page):
+  a pace of 10 makes her get to messages there about 10 minutes later than she would anyway (give or take 30%), and
+  -5 makes her check her phone up to 5 minutes sooner when she's busy and answer quickly. A channel uses the server's
+  pace unless it has its own, and everywhere else uses `REPLY_PACE_MIN` (0, her natural pace). A message she's taking
+  her time on doesn't go stale while she waits, and she knows she's answering late without having to say why
 - Types like a person: lowercase, slang, a few quick messages in a row, typing delays, and now and then a small typo
   (a neighbouring key, two letters swapped, a missed letter) that she sometimes fixes a few seconds later, by editing
   the message or with a quick "*word"
+- Says yes her own way: when she does what someone asked (a favor, a reminder, a picture), nothing hands her a stock
+  word to say. Her notes only describe it, she's shown how she said yes the last few times so she says it some other
+  way, and a short "yes" that's the same as one of her recent ones (or starts the same way again and again, like
+  "bet ...") is redone. The lines she says yes with are kept across restarts (`data/acks.json`). `!forgetme` and
+  `!rememberme` are answered in her words too, with what actually happened in small text underneath
 - Doesn't repeat herself: a draft that's basically something she just said in that chat, however it's typed
   ("yeah i know :)", "yeahhh i know,,", "yh ik"), is redone. A reply that's nothing but laughing is redone
   unless something funny was actually said, and endless laughs like "AHAHAHAHAHAHAA" are cut to a normal one.
@@ -240,6 +250,15 @@ How all of this works is in [Her memory](memory.md).
   `AVATAR_CHECK`, anything her vision model sees as AI-made, not a drawing, not the character or not safe. Danbooru
   doesn't allow AI art at all, so it's the surest source. None of these checks is perfect, so now and then one may
   slip through. She never uses the same picture twice in a row, crops it square, and posts each change in the log
+- Has her own nickname in servers (`SERVER_NICKS`), on her server profile only, never her account name. Every
+  `SERVER_NICK_DAYS` days she thinks one up in each server she talks in, with her own model and taste (a play on her
+  name, an inside joke from the server, something she's into), or keeps the one she has. When someone asks ("change
+  ur nickname to toast"), she does it a few seconds after her reply with `SERVER_NICK_ASK_CHANCE` (more likely for
+  people she likes a lot, much less for people she doesn't, always for the owner), at most 3 times a day per server
+  and not again within half an hour. She never takes someone else's name there, a link, a mention or anything on her
+  blacklist, nothing rude in safe-mode servers and nothing explicit unless `ADULT_CONTENT` is `all_channels`. She
+  knows her nickname in each server, answers to it, and each change goes to her log channel. `!nick` sets, clears or
+  has her pick one, and the server's settings on the web UI's Discord page have the same
 - Writes herself a new custom status and emoji every hour (`STATUS_AUTO`, `STATUS_AUTO_MIN`), within discord's 128
   characters. Each one is a different kind of thing, picked from about 45 (a random thought, a hot take, an
   unpopular opinion, a would-you-rather, a fake review of something ordinary, a shower thought, a gamer joke, a song
@@ -283,15 +302,28 @@ How all of this works is in [Her memory](memory.md).
   she posts a picture or a meme she finds as it is, or with `MEMES` makes her own: a meme template with her own top
   and bottom caption in `MEME_FONT` (needs pillow). The caption goes through the same checks as her messages
   (blacklist, minors, safe mode). With `IMAGE_CHECK` she looks at each picture
-  first and skips any with nudity, sexual content, gore or graphic violence. At most `IMAGES_PER_HOUR`, and pictures
+  first and skips any with nudity, sexual content, gore or graphic violence (where her filter is `off`, adult nudity
+  and sexual content are fine, see below). At most `IMAGES_PER_HOUR`, and pictures
   are read into memory the same careful way as links (public sites only, at most 8 MB, nothing saved) and attached
   as files. What a file is comes from its bytes, not its name or the site's label: PNG, JPEG, GIF, WebP and short
   MP4 or WebM clips go out as they are, BMP, TIFF, AVIF and HEIC are turned into PNGs first (HEIC needs
   `pillow-heif`), and anything else is skipped
-- How filtered her gifs and pictures are is set per server, dm or group chat (`!mediafilter`, or the servers and dms
-  pages of the web UI), and `MEDIA_FILTER` everywhere else: `strict` (gifs up to pg, safe search strict),
+- How filtered her gifs and pictures are is set per server, dm or group chat (`!mediafilter`, or the settings on the
+  web UI's Discord page), and `MEDIA_FILTER` everywhere else: `strict` (gifs up to pg, safe search strict),
   `moderate` (pg-13, safe search moderate) or `off` (no filter). Safe-mode chats are always strict, and `off` only
-  applies in age-restricted channels where everyone is a known adult, so it's `moderate` everywhere else
+  applies where `ADULT_CONTENT` allows explicit stuff (age-restricted channels with `nsfw_channels`, any server
+  channel with `all_channels`) and nobody in the chat is a minor, so it's `moderate` everywhere else. Where it's
+  `off`, nsfw is allowed: gifs go up to r, image search has safe search off, she's told nsfw pictures are fine when
+  they fit, she can post one by herself, and her vision check lets adult nudity and sexual content through. It
+  always checks those pictures first (even with `IMAGE_CHECK` off) and still skips gore, graphic violence,
+  self-harm, anything sexual or nude with anyone who is or might be under 18 (or looks young), and anything it
+  can't tell. There her vision also describes nsfw pictures people send (and the ones she posts) for what they
+  are, as long as everyone in them is clearly an adult, instead of only calling them nsfw, so she knows what's in
+  them. Those descriptions are kept apart and never used anywhere that's filtered. Asked for an nsfw picture anywhere else, she doesn't look for one or google it, she just brushes it
+  off, and the log says why (`set to off but it's moderate there: ...`, like the channel not being age-restricted
+  with `ADULT_CONTENT: nsfw_channels`, or not everyone talking there being known to be an adult). Asked for any picture where she can't post
+  one (pictures off, can't attach files, `IMAGES_PER_HOUR` used up), she doesn't google it instead, and the log says
+  why
 - Has favourite gifs on her account like anyone, the star in discord's gif picker (`GIF_FAVORITES`):
   - Saving. When someone posts a gif and she laughs at it in her reply, or reacts with a laugh or love emoji,
     she sometimes saves it (`GIF_SAVE_CHANCE`). She saves at most `GIF_SAVES_PER_DAY` a day, and stops at
@@ -369,7 +401,7 @@ How all of this works is in [Her memory](memory.md).
   few tries in half an hour, and after a few more she mostly stops answering them at all
 - Handles asks like a person in a chat, not a helper: a big ask (a whole recipe, a guide, homework, code) gets
   brushed off her way or the gist in a line, never the full thing (`BRUSH_OFF_CHANCE`), and a favour gets a casual
-  "bet", not a task confirmation. Drafts that slip into assistant talk ("i will remind him...", "here's a recipe",
+  yes in her own words, not a task confirmation. Drafts that slip into assistant talk ("i will remind him...", "here's a recipe",
   numbered steps, "hope this helps") are redone in her own voice
 - Never says a blacklisted word or phrase (`BLACKLIST`, or `!blacklist`). The words aren't put in her prompt (naming
   a word there tends to make it come up), she just never gets to send them: a reply that uses one is written again

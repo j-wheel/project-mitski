@@ -26,8 +26,8 @@ command                     alias   what it does
 !addchannel <id ...>        !ac     add channels she talks in
 !delchannel <id ...>        !dc     remove channels
 !listchannels               !lc     list her channels
-!mute                       !mu     she stops doing anything in this channel
-!unmute                     !um     she picks this channel back up
+!mute [channel id ...]      !mu     she stops doing anything in this channel (or those)
+!unmute [channel id ...]    !um     she picks this channel (or those) back up
 !addp <user|role id ...>    !ap     make them amods (look-ups only)
 !delp <user|role id ...>    !dp     take that away again
 !listp                      !lp     list the amods
@@ -71,6 +71,10 @@ command                     alias   what it does
 !nodelay <server ...>       !nd     servers where she answers as fast as she can: no delays, no typing, no slowing down
 !yesdelay <server ...>      !yd     undo that (also !slow)
 !listnodelay                !lnd    the servers where she answers as fast as she can
+!pace <minutes|default> <id ...>  !rp  how long she takes to get to messages in a server, channel or dm: minutes on
+                                       top of her usual pace (10, 1h), below 0 sooner (-5). default: back to the
+                                       server's, or REPLY_PACE_MIN. a user id means your dms with them
+!paces                      !rpl    every server, channel and dm with a reply pace of its own
 !reminders                  !rem    list pending reminders (cancel <n>, clear)
 !routine [redo]             !rt     what she's doing now and her plan for the next 24 hours (redo: plan today again)
 !routine on|off|toggle              switch her routine on or off (saved to the config)
@@ -89,6 +93,12 @@ command                     alias   what it does
 !pfp every <h> [max h]              how often she changes it: a fixed number of hours, or a random time in a range
 !pfp on / off                       whether she changes it by herself
 !pfp from search|danbooru           where the pictures come from
+!nick <server> <name|off|auto>  !nk  her nickname in a server (her server profile only): set it, off clears it, auto
+                                     lets her think one up
+!freezem [user id ...]      !fzm    freeze her memory of someone: she keeps what she knows and learns or changes nothing
+                                    more (no ids: who's frozen)
+!unfreezem <user id ...>    !ufm    let her memory of them change again
+!nicks                      !nkl    her nickname in every server, and when she'll think of a new one
 !sessions                   !ses    which discord app her session shows up as (SESSION_CLIENT), and any other sessions on her account that show by her name too (also !device)
 !stats                      !st     uptime, reply latency (p50/p95), llm calls per reply, time per stage, fallbacks (also !status)
 !models                     !mdl    the models and loras she has loaded right now and what each is for (asks the servers live)

@@ -55,7 +55,11 @@ class Maintenance(Component):
             return []
         out = []
         for uid, d in memory.people.items():
-            if d.get("since_notes", 0) + d.get("heard", 0) >= 1 and int(uid) not in memory.running:
+            if (
+                d.get("since_notes", 0) + d.get("heard", 0) >= 1
+                and int(uid) not in memory.running
+                and not d.get("frozen")
+            ):
                 out.append(int(uid))
         return out
 

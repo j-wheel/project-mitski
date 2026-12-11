@@ -20,7 +20,7 @@ async def test_a_slow_picture_doesnt_hold_up_her_reply(world, monkeypatch):
     vision = seeing(world, monkeypatch, item)
     release = asyncio.Event()
 
-    async def slow_look(it, m, background=False):
+    async def slow_look(it, m, background=False, open_=False):
         await release.wait()
         vision.cache[it.key] = {"tag": "a cat spinning", "t": time.time(), "v": 2}
 

@@ -13,6 +13,7 @@ from mitski.brain.planner import Thought
 from mitski.chat import convo, guard, shape
 from mitski.chat.addressing import QUESTIONY, asks
 from mitski.chat.messages import clean
+from mitski.chat.pace import words as pace_words
 from mitski.chat.patterns import LIST_LINE, LOW_EFFORT, NEVER, PING_TAG, ROBOTIC, SERVILE
 from mitski.chat.policy import explicit
 from mitski.chat.turns import looks_unfinished
@@ -47,6 +48,7 @@ MANY_LINES_REPLY_CHANCE = 0.7
 SPACED_CHANCE = 0.5
 LOOK_POLL_SEC = 30
 SEEN_LATE_SEC = 180
+MAX_HEAT = 1.3
 MAINTENANCE_DOING = "busy with something"
 CATCHING_UP_SEC = (5, 180)
 PING_TOO_OLD_SEC = 3 * 3600
@@ -93,6 +95,9 @@ class Reply:
     owned: dict = field(default_factory=dict)
     waited: float = 0.0
     was_doing: str = ""
+    paced: float = 0.0
+    ack: bool = False
+    same_ack: str = ""
     here: int | None = None
     was_quiet: bool = False
     took_key: bool = False
@@ -189,16 +194,37 @@ class ReplyPipeline(Component):
             self.respond(channel, "ambient", trigger=msg, inner=inner, aim=aim), name=f"ambient-{channel.id}"
         )
 
-    async def _until_she_sees_it(self, mode, key):
+    async def _until_she_sees_it(self, mode, key, channel=None):
         routine = self.app.routine
         msg = self.state.waiting.get(key) if key else None
         gid = getattr(getattr(msg, "guild", None), "id", None)
-        if msg is None or self.messages.instant_in(gid) or routine.looking(gid):
-            return 0.0, ""
+        if msg is None or self.messages.instant_in(gid):
+            return 0.0, "", 0.0
+        where = channel if channel is not None else getattr(msg, "channel", None)
+        waited, what, paced = 0.0, "", 0.0
+        if not routine.looking(gid):
+            waited, what = await self._busy_wait(mode, key, msg, gid, self.app.pace.head_start(where))
+        extra = self.app.pace.extra_wait(where)
+        if extra > 0 and key in self.state.waiting and not self.app.stopping:
+            log.info(
+                "[%s] she takes her time here (%s), she'll get to %s's message in %.0f min",
+                mode,
+                pace_words(self.app.pace.minutes(where)),
+                msg.author,
+                extra / 60,
+            )
+            paced = await self._hold(key, extra)
+            waited += paced
+        if waited >= SEEN_LATE_SEC and what:
+            await asyncio.sleep(random.uniform(*CATCHING_UP_SEC))
+        return waited, what, paced
+
+    async def _busy_wait(self, mode, key, msg, gid, head_start):
+        routine = self.app.routine
         what = routine.doing(gid)
         kind = "dm" if mode == "dm" else "ping" if self.app.addressing.talks_to_her(msg) else "chat"
         start = routine.stamp()
-        deadline = routine.notice_at(kind, guild_id=gid)
+        deadline = max(start, routine.notice_at(kind, guild_id=gid) - head_start)
         log.info("[%s] she's %s, she'll see %s's message in %.0f min", mode, what, msg.author, (deadline - start) / 60)
         while key in self.state.waiting and not routine.looking(gid):
             left = deadline - routine.stamp()
@@ -206,10 +232,17 @@ class ReplyPipeline(Component):
                 routine.look()
                 break
             await asyncio.sleep(min(left, LOOK_POLL_SEC))
-        waited = routine.stamp() - start
-        if waited >= SEEN_LATE_SEC:
-            await asyncio.sleep(random.uniform(*CATCHING_UP_SEC))
-        return waited, what
+        return routine.stamp() - start, what
+
+    async def _hold(self, key, seconds):
+        clock = self.app.routine.stamp
+        start = clock()
+        while key in self.state.waiting and not self.app.stopping:
+            left = start + seconds - clock()
+            if left <= 0:
+                break
+            await asyncio.sleep(min(left, LOOK_POLL_SEC))
+        return clock() - start
 
     async def respond(self, channel, mode, key=None, trigger=None, inner="", aim=None):
         if mode == "ambient" and not self.app.routine.free_in(getattr(getattr(channel, "guild", None), "id", None)):
@@ -218,7 +251,7 @@ class ReplyPipeline(Component):
         if mode == "ambient" and maintenance.paused:
             return
         paused_for = await maintenance.wait_out()
-        waited, was_doing = await self._until_she_sees_it(mode, key)
+        waited, was_doing, paced = await self._until_she_sees_it(mode, key, channel)
         if self.app.stopping:
             return
         if paused_for >= 1:
@@ -235,6 +268,7 @@ class ReplyPipeline(Component):
                 job=next(self.jobs),
                 waited=waited,
                 was_doing=was_doing,
+                paced=paced,
                 inner=inner,
                 aim=aim,
             )
@@ -248,9 +282,13 @@ class ReplyPipeline(Component):
                 except discord.HTTPException as e:
                     reply.stop("discord error")
                     log.warning("discord error in %s: %s", channel.id, e)
-                except Exception:
-                    reply.stop("crashed")
-                    log.exception("replying in %s failed", channel.id)
+                except Exception as e:
+                    if self.app.going_down:
+                        reply.stop("going offline")
+                        log.info("[%s] stopped mid-reply as she went offline (%s)", mode, type(e).__name__)
+                    else:
+                        reply.stop("crashed")
+                        log.exception("replying in %s failed", channel.id)
                 finally:
                     self._finish(reply)
                 if trace.first_send is None:
@@ -323,6 +361,7 @@ class ReplyPipeline(Component):
         return True
 
     def _too_old(self, reply, age):
+        age -= reply.paced
         if not reply.waited:
             return age > self.cfg.STALE_SEC
         if reply.mode == "dm":
@@ -352,6 +391,8 @@ class ReplyPipeline(Component):
             await asyncio.sleep(INSTANT_POLL_SEC if not patient else 0.25)
 
     def _pace(self, reply):
+        if self.app.pace.quick(reply.channel):
+            return random.uniform(*QUICK_PACE)
         chance = float(self.cfg.QUICK_REPLY_CHANCE)
         if reply.waited or chance <= 0 or reply.trigger is None:
             return 1.0
@@ -555,6 +596,7 @@ class ReplyPipeline(Component):
             + [self.app.life.note(reply.life)]
             + reply.thought.notes
             + await self.app.scheduler.apply(reply.thought, target, channel)
+            + self.app.nicknames.asked(target, channel)
         )
         if reply.inner:
             reply.extras.append(say("chat.inner_thought", thought=reply.inner))
@@ -597,6 +639,10 @@ class ReplyPipeline(Component):
                 log.info("[%s] that's a big ask, she just gives the gist", reply.tag)
         elif thought.ask == "favor" or thought.actions:
             reply.extras.append(FAVOR_NOTE)
+            reply.ack = True
+            lately = self.app.acks.note()
+            if lately:
+                reply.extras.append(lately)
 
     def _brush_off_chance(self, reply):
         chance = float(self.cfg.BRUSH_OFF_CHANCE)
@@ -662,8 +708,10 @@ class ReplyPipeline(Component):
         )
         if self.cfg.SHOW_NOTES:
             log.info("for %s:\n%s", target.author, reply.notes)
+        heat = self.app.policy.heat(reply.channel, reply.minors)
         out = await self.llm.generate(
             self.llm.prompt(ctx.turns, reply.persona, reply.notes),
+            temperature=min(MAX_HEAT, self.cfg.TEMPERATURE + heat) if heat else None,
             raw=True,
             cache_key=reply.channel.id,
             stable=self.llm.stable_start(ctx.turns, reply.persona, reply.notes),
@@ -696,6 +744,9 @@ class ReplyPipeline(Component):
             if reply.lines
             else None
         )
+        if not problem and reply.ack and reply.lines:
+            reply.same_ack = self.app.acks.stale(reply.lines) or ""
+            problem = "same ack" if reply.same_ack else None
         if problem:
             log.info("[%s] reply looked %r, trying again: %s", reply.tag, problem, " | ".join(reply.lines))
             Metrics.event(f"redo {problem}")
@@ -864,6 +915,8 @@ class ReplyPipeline(Component):
             return guard.FIX_REPEAT
         if problem == "laughing at nothing":
             return guard.FIX_LAUGH
+        if problem == "same ack":
+            return say("chat.fix_same_ack", said=cut(reply.same_ack, 80))
         if problem == "out of character":
             return self.app.identity.fix()
         if problem == "off topic":
@@ -880,7 +933,7 @@ class ReplyPipeline(Component):
         direct = self._asked_directly(reply)
         text = await self.llm.generate(
             self.llm.prompt(reply.ctx.turns, reply.persona, reply.notes + "\n" + fix),
-            temperature=min(1.3, self.cfg.TEMPERATURE + 0.2),
+            temperature=min(MAX_HEAT, self.cfg.TEMPERATURE + 0.2 + self.app.policy.heat(reply.channel, reply.minors)),
             cache_key=reply.channel.id,
         )
         lines = drafts.tidy(text, reply.channel.id, reply.ctx.others)
@@ -1133,6 +1186,9 @@ class ReplyPipeline(Component):
             return reply.stop("not sent")
         reply.outcome = "sent"
         self.app.activity.note("replies")
+        self.app.nicknames.after_reply(reply.channel)
+        if reply.ack:
+            self.app.acks.remember(reply.lines)
         return True
 
     def _mark_answered(self, reply):
@@ -1155,7 +1211,7 @@ class ReplyPipeline(Component):
         sender.remember(reply.sent, talking_to)
         self.app.routine.keep_around()
         if to_user is not None:
-            self.memory.her_said(to_user, reply.lines)
+            self.memory.her_said(to_user, reply.lines, reply.guild)
         self.app.blocking.said(shown, to_user)
         favorites = self.app.favorites
         aimed = reply.addr or trigger

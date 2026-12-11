@@ -29,7 +29,22 @@ About each person she talks to:
   detail is just fixed
 - Past conversations in detail (`EPISODES_MAX`), with older ones folded into a short history
 - Open threads to follow up on, inside jokes, things to avoid, and a portrait of who they are and how they get along
-- Her own nickname for them
+- Her own nickname for them, and what they call her. Names are where she used to get confused, so they're kept
+  careful:
+  - A nickname for them only counts when she clearly gave it to them ("from now on ur toast"), or used it on them
+    twice, in her messages to them (not lines she said to someone else in the same chat)
+  - Never someone else's name (anyone in her memory or in that server), never her own name or server nickname,
+    never their own name and never a pet name like babe or bean. The log says when one is turned down
+  - It's dropped when they push back: "don't call me X", "that's not my name", "wrong name", "who's X"
+  - What they call her only counts from their messages to her, and never if it's someone else's name, so she
+    doesn't start answering to another person's name
+  - Wrong ones already in her memory are cleaned up when she starts (`memory names: ...` in the log)
+- Frozen memories (`!freezem <id>`, or "freeze" on their memory in the web UI): she keeps everything she knows
+  about them exactly as it is and learns nothing new. No notes, no rethinking, nothing picked up from what they say,
+  their profile or their age, and no tidying. Things you add or forget by hand still work, and how she feels about
+  them still moves. `!unfreezem <id>` lets it change again
+- Facts only come from what they said, or from what others said about them. Someone else's "i ..." or "my ..."
+  next to them is about that person, not about them, so it isn't saved on them
 - What they play, listen to and watch (`PROFILE_TRACK`), and their Discord profile, read once a day
   (`PROFILE_READ`): everything on it, the way anyone clicking their name sees it. Bio and server bio, pronouns,
   server tag, badges, nitro and boosting, connected accounts with their names, the game collection (favourite,

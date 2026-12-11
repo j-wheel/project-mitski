@@ -21,7 +21,7 @@ talks_in_vc: "You talk in vc with your voice, and you can hear people there."
 # what she decided about joining vc when someone brought it up. join fills in: {vc}
 decisions:
   join: >-
-    You're about to hop into the vc with them. If it fits, say so casually (like "omw" or "ok joining"). {vc}
+    You're about to hop into the vc with them. If it fits, say so casually, your own way. {vc}
   "no": "You're not joining vc right now. If they asked, keep it light (not rn, maybe later)."
   leave: "You're leaving the vc now."
   stay: "You're staying in the vc for now."

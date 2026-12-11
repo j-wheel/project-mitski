@@ -118,7 +118,18 @@ def plan_day(day, week, tz, seed=""):
 class Routine(Component):
     def __init__(self, app):
         super().__init__(app)
-        cfg = app.cfg
+        self.apply_settings()
+        self.planner = LifePlanner(app, on_change=self._replanned)
+        self.days = {}
+        self.forced = None
+        self.free_until = 0.0
+        self.around_until = 0.0
+        self.sat_down = 0.0
+        self.next_look = 0.0
+        self.last = ()
+
+    def apply_settings(self):
+        cfg = self.cfg
         self.on = cfg.ROUTINE
         self.week = Week(
             sleep=_span(cfg.ROUTINE_SLEEP),
@@ -129,14 +140,6 @@ class Routine(Component):
             games=tuple(cfg.ROUTINE_GAMES),
             games_per_day=tuple(round(n) for n in cfg.ROUTINE_GAMES_PER_DAY),
         )
-        self.planner = LifePlanner(app, on_change=self._replanned)
-        self.days = {}
-        self.forced = None
-        self.free_until = 0.0
-        self.around_until = 0.0
-        self.sat_down = 0.0
-        self.next_look = 0.0
-        self.last = ()
 
     def now(self):
         return self.app.clock.now()
@@ -301,6 +304,8 @@ class Routine(Component):
             if minutes >= 90
             else say("life.seen_minutes", minutes=minutes)
         )
+        if not what:
+            return say("life.seen_late_plain", how_long=how_long)
         return say("life.seen_late", how_long=how_long, doing=what)
 
     def set_busy(self, minutes, what="busy"):

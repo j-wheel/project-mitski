@@ -11,7 +11,7 @@ import discord
 from aiohttp import web
 
 from mitski.admin.registry import GROUPS, help_text, parse
-from mitski.config.schema import OPTIONS, SECTIONS
+from mitski.config.schema import ID_LISTS, NEEDS_RELOAD, OPTIONS, SECTIONS
 from mitski.config.settings import LIVE_LISTS, coerce, is_range, prefix_problem
 from mitski.core import logs
 from mitski.core.component import Component
@@ -30,6 +30,7 @@ COOKIE = "mitski_dashboard"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 ANY_HOST = {"0.0.0.0", "::", ""}
 NOT_HERE = {"mute", "unmute", "printchat"}
+WITH_IDS = {"mute", "unmute"}
 LOG_LINES = 400
 PEOPLE_MAX = 500
 GRAPH_CACHE_SEC = 60
@@ -93,6 +94,8 @@ class _NoTyping:
 
 def _kind(option):
     default = option.default
+    if option.key in ID_LISTS:
+        return "list"
     if option.choices:
         return "choice"
     if isinstance(default, bool):
@@ -112,6 +115,7 @@ class Dashboard(Component):
     def __init__(self, app):
         super().__init__(app)
         self.tap = LogTap()
+        self.saving = asyncio.Lock()
         self.runner = None
         self.auth = None
         self.url = ""
@@ -155,6 +159,7 @@ class Dashboard(Component):
                 web.get("/api/people", self._people),
                 web.get("/api/person/{uid}", self._person),
                 web.get("/api/servers", self._servers),
+                web.get("/api/queue", self._queue),
                 web.get("/api/logs", self._logs),
                 web.get("/api/stream", self._stream),
                 web.get("/api/memory/her", self._her_memory),
@@ -468,21 +473,11 @@ class Dashboard(Component):
         rows = []
         for g in sorted(app.guilds, key=lambda g: g.name.lower()):
             channels = [{"id": c.id, "name": c.name} for c in getattr(g, "text_channels", []) if c.id in cfg.channels]
-            rows.append(
-                {
-                    "id": str(g.id),
-                    "name": g.name,
-                    "members": getattr(g, "member_count", None) or len(getattr(g, "members", []) or []),
-                    "mode": app.policy.mode_in(g),
-                    "media": app.media_filter.chosen(g.id),
-                    "channels": channels,
-                    "voice_excluded": g.id in cfg.voice_exclude,
-                    "sleep_excluded": g.id in cfg.sleep_exclude,
-                    "no_delay": g.id in cfg.no_delay,
-                    "away": app.away.state(g.id) or "",
-                }
-            )
-        return web.json_response({"servers": rows})
+            rows.append({"id": str(g.id), "name": g.name, "channels": channels, **self.ops.server_settings(g)})
+        return web.json_response({"servers": rows, "pace": self.ops.pace_limits()})
+
+    async def _queue(self, request):
+        return web.json_response({"waiting": views.waiting(self.app)})
 
     @staticmethod
     def _days(request, default):
@@ -671,7 +666,7 @@ class Dashboard(Component):
         return web.json_response({"ok": ok}, status=200 if ok else 404)
 
     async def _dms(self, request):
-        return web.json_response({"dms": self.ops.dms()})
+        return web.json_response({"dms": self.ops.dms(), "pace": self.ops.pace_limits()})
 
     async def _dm_history(self, request):
         call = self.ops.history(request.match_info["cid"], request.query.get("before"), request.query.get("limit", 50))
@@ -685,7 +680,7 @@ class Dashboard(Component):
         return await self._discord(opened())
 
     async def _browse(self, request):
-        return web.json_response({"servers": self.ops.browse_tree()})
+        return web.json_response({"servers": self.ops.browse_tree(), "pace": self.ops.pace_limits()})
 
     async def _browse_history(self, request):
         call = self.ops.history(request.match_info["cid"], request.query.get("before"), request.query.get("limit", 50))
@@ -721,15 +716,20 @@ class Dashboard(Component):
         for section in SECTIONS:
             options = []
             for o in section.options:
+                value, choices = cfg.get(o.key), list(o.choices)
+                if choices and isinstance(o.default, bool):
+                    choices += [c for c in ("true", "false") if c not in choices]
+                    value = str(value).lower() if isinstance(value, bool) else value
                 options.append(
                     {
                         "key": o.key,
-                        "value": cfg.get(o.key),
+                        "value": value,
                         "default": o.default,
                         "doc": o.doc,
                         "kind": _kind(o),
-                        "choices": list(o.choices),
-                        "live_list": o.key in LIVE_LISTS,
+                        "choices": choices,
+                        "live_list": o.key in LIVE_LISTS or o.key in ID_LISTS,
+                        "reload": o.key in NEEDS_RELOAD,
                     }
                 )
             sections.append({"title": section.title, "options": options})
@@ -744,22 +744,33 @@ class Dashboard(Component):
         if key == "COMMAND_PREFIX" and prefix_problem(str(raw or "")):
             return web.json_response({"error": prefix_problem(str(raw or ""))}, status=400)
         try:
-            if key in LIVE_LISTS:
-                before = cfg.saved_list(key)
-                values = [int(v) for v in (raw or [])]
-                cfg.save_list(key, values)
-                cfg.refresh_live(key, before)
-                value = values
-            else:
-                value = coerce(key, raw)
-                cfg.save_value(key, value)
+            async with self.saving:
+                if key in LIVE_LISTS:
+                    before = cfg.saved_list(key)
+                    values = [int(v) for v in (raw or [])]
+                    await asyncio.to_thread(cfg.save_list, key, values)
+                    cfg.refresh_live(key, before)
+                    value = values
+                else:
+                    if key in ID_LISTS:
+                        raw = [int(v) for v in (raw or [])]
+                    value = coerce(key, raw)
+                    await asyncio.to_thread(cfg.save_value, key, value)
+                applies = self.app.settings_changed(key)
         except (ValueError, TypeError) as e:
             return web.json_response({"error": f"not a valid value: {e}"}, status=400)
         except Exception as e:
             log.warning("saving %s from the dashboard failed", key, exc_info=True)
             return web.json_response({"error": str(e)}, status=500)
-        log.info("dashboard: %s = %s", key, json.dumps(value, ensure_ascii=False))
-        return web.json_response({"ok": True, "value": value})
+        log.info(
+            "dashboard: %s = %s%s",
+            key,
+            json.dumps(value, ensure_ascii=False),
+            "" if applies == "now" else " (takes effect after a reload)",
+        )
+        if isinstance(value, bool) and OPTIONS[key].choices:
+            value = str(value).lower()
+        return web.json_response({"ok": True, "value": value, "applies": applies})
 
     async def _command(self, request):
         body = await request.json()
@@ -786,8 +797,11 @@ class Dashboard(Component):
         call = parse(text, prefix)
         if call is None:
             return [f"no command like that, `{prefix}help` lists them"]
-        if call.name in NOT_HERE:
-            return [f"`{prefix}{call.name}` only works in a discord channel"]
+        if call.name in NOT_HERE and not (call.name in WITH_IDS and call.ids):
+            return [
+                f"`{prefix}{call.name}` only works in a discord channel"
+                + (" (or with channel ids)" if call.name in WITH_IDS else "")
+            ]
         channel = WebChannel(self)
         call.channel = channel
         try:

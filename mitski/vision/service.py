@@ -102,10 +102,22 @@ class Vision:
     def items(self, m):
         return find_items(m, self.cfg.VISION_MAX_PER_MSG, bool(self.grabber.ffmpeg))
 
+    def unfiltered(self, m):
+        channel = getattr(m, "channel", None)
+        filters = getattr(self.app, "media_filter", None)
+        return channel is not None and filters is not None and filters.level(channel) == "off"
+
+    @staticmethod
+    def key_for(it, open_):
+        return f"{it.key}|open" if open_ else it.key
+
     def tags(self, m):
         out = []
+        open_ = self.unfiltered(m)
         for it in self.items(m):
-            seen = self.cache.get(it.key, {}).get("tag")
+            seen = (self.cache.get(self.key_for(it, True), {}).get("tag") if open_ else None) or self.cache.get(
+                it.key, {}
+            ).get("tag")
             if it.kind == "sticker":
                 desc = seen or self.meta.get(it.key)
                 out.append(f"[sticker: {it.name}" + (f" ({desc})" if desc else "") + "]")
@@ -140,14 +152,16 @@ class Vision:
             self.app.tasks.spawn(self.prefetch([m]), name=f"vision-warm-{m.id}")
 
     def _start(self, it, m=None, background=False):
-        entry = self.cache.get(it.key)
+        open_ = m is not None and it.kind != "sticker" and self.unfiltered(m)
+        key = self.key_for(it, open_)
+        entry = self.cache.get(key)
         if entry and ("tag" in entry or time.time() - entry.get("fail", 0) < RETRY_AFTER):
             return None
-        task = self.inflight.get(it.key)
+        task = self.inflight.get(key)
         if task is None:
-            task = asyncio.get_running_loop().create_task(self._look(it, m, background))
-            self.inflight[it.key] = task
-            task.add_done_callback(lambda _t, key=it.key: self.inflight.pop(key, None))
+            task = asyncio.get_running_loop().create_task(self._look(it, m, background, open_))
+            self.inflight[key] = task
+            task.add_done_callback(lambda _t, k=key: self.inflight.pop(k, None))
         return task
 
     async def look(self, it, m=None, background=False):
@@ -168,10 +182,10 @@ class Vision:
         times.append(time.time())
         return True
 
-    def _failed(self, it):
-        self.cache[it.key] = {"fail": time.time()}
+    def _failed(self, it, open_=False):
+        self.cache[self.key_for(it, open_)] = {"fail": time.time()}
 
-    async def _look(self, it, m, background=False):
+    async def _look(self, it, m, background=False, open_=False):
         try:
             if it.kind == "sticker":
                 await self._sticker_meta(it)
@@ -179,21 +193,22 @@ class Vision:
                 return
             image, n_frames = await self.grabber.picture(it.kind, await self._download(it))
             if image is None:
-                self._failed(it)
+                self._failed(it, open_)
                 return
             if not self._budget(background):
                 return
-            prompt = prompts.caption_prompt(it, n_frames, prompts.said_with(m), self.meta.get(it.key, ""))
+            rules = prompts.OPEN_RULES if open_ else prompts.RULES
+            prompt = prompts.caption_prompt(it, n_frames, prompts.said_with(m), self.meta.get(it.key, ""), rules)
             text = prompts.tidy_caption(await self.client.describe(prompt, image))
             if not text:
-                self._failed(it)
+                self._failed(it, open_)
                 return
-            self.cache[it.key] = {"tag": text, "t": time.time(), "v": CACHE_VERSION}
+            self.cache[self.key_for(it, open_)] = {"tag": text, "t": time.time(), "v": CACHE_VERSION}
             self.dirty = True
-            log.info("%s: %s", it.kind, text)
+            log.info("%s%s: %s", it.kind, " (unfiltered)" if open_ else "", text)
         except VisionUnsupported as e:
             self._unsupported(str(e))
-            self._failed(it)
+            self._failed(it, open_)
         except TimeoutError:
             log.warning(
                 "couldn't look at %s %s: the vision model didn't answer within %ds",
@@ -201,13 +216,13 @@ class Vision:
                 where(it),
                 int(self.client.timeout.total),
             )
-            self._failed(it)
+            self._failed(it, open_)
         except aiohttp.ClientError as e:
             log.warning("couldn't look at %s %s: %s", it.kind, where(it), e)
-            self._failed(it)
+            self._failed(it, open_)
         except Exception:
             log.warning("couldn't look at %s %s", it.kind, where(it), exc_info=True)
-            self._failed(it)
+            self._failed(it, open_)
 
     async def _sticker_meta(self, it):
         if it.key in self.meta or it.source is None:
@@ -240,10 +255,12 @@ class Vision:
     async def detail(self, msgs, question):
         if not self.active:
             return ""
-        it = next((i for m in msgs for i in self.items(m) if i.viewable), None)
-        if it is None:
+        found = next(((i, m) for m in msgs for i in self.items(m) if i.viewable), None)
+        if found is None:
             return ""
-        key = (it.key, question.strip().lower()[:80])
+        it, m = found
+        open_ = self.unfiltered(m)
+        key = (self.key_for(it, open_), question.strip().lower()[:80])
         if key in self.details:
             return self.details[key]
         image, _ = await self.grabber.picture(it.kind, await self._download(it))
@@ -251,7 +268,9 @@ class Vision:
             return ""
         try:
             raw = await self.client.describe(
-                prompts.detail_prompt(it, question), image, max_tokens=self.cfg.VISION_TOKENS * 2
+                prompts.detail_prompt(it, question, prompts.OPEN_RULES if open_ else prompts.RULES),
+                image,
+                max_tokens=self.cfg.VISION_TOKENS * 2,
             )
         except VisionUnsupported as e:
             self._unsupported(str(e))

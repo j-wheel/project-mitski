@@ -72,7 +72,6 @@ async function run(text) {
 
 const sorts = {
   people: { key: "last_seen", dir: "desc" },
-  servers: { key: "name", dir: "asc" },
   jobs: { key: "total", dir: "desc" },
 };
 const resort = {};
@@ -110,16 +109,54 @@ document.addEventListener("click", e => {
 
 const pages = {};
 let current = "";
+const GROUPS = {
+  overview: [["overview", "Overview"]],
+  console: [["activity", "Live log"], ["commands", "Commands"]],
+  her: [["her", "Her day & mood"]],
+  discord: [["discord", "Discord"], ["gate", ""]],
+  people: [["people", "Everyone she knows"], ["memory", "Memory"], ["friends", "Friends & requests"]],
+  insights: [["graph", "Relationships"], ["words", "Words"], ["chats", "Chat history"]],
+  system: [["health", "Health & backups"], ["stats", "Model & GPU"]],
+  settings: [["settings", "Settings"]],
+};
+const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, views]) => views.map(([v]) => [v, g])));
+const MOVED = {
+  servers: rest => `discord${rest ? `/${rest}` : ""}`,
+  browse: rest => `discord${rest ? `/${rest}` : ""}`,
+  dms: rest => `discord/@me${rest ? `/${rest}` : ""}`,
+};
+const lastTab = {};
+
+function renderTabs(group, page) {
+  const bar = $(`.page-tabs[data-tabs="${group}"]`);
+  if (!bar) return;
+  bar.innerHTML = GROUPS[group].filter(([, label]) => label)
+    .map(([v, label]) => `<a class="tab${v === page ? " on" : ""}" href="#${v}">${esc(label)}</a>`).join("");
+}
 
 function show(hash) {
   let [page, ...rest] = String(hash || "").split("/");
+  if (MOVED[page]) { location.replace(`#${MOVED[page](rest.join("/"))}`); return; }
   if (!pages[page]) page = "overview";
   current = page;
+  const group = GROUP_OF[page] || page;
+  lastTab[group] = page;
+  $$(".group").forEach(g => g.classList.toggle("hidden", g.id !== `group-${group}`));
   $$(".page").forEach(p => p.classList.toggle("hidden", p.id !== `page-${page}`));
-  $$(".sidebar a").forEach(a => a.classList.toggle("active", a.dataset.page === page));
+  $$(".sidebar a").forEach(a => a.classList.toggle("active", a.dataset.group === group));
+  renderTabs(group, page);
   document.body.classList.remove("nav-open");
   pages[page](decodeURIComponent(rest.join("/")));
 }
+
+$("#sidebar").addEventListener("click", e => {
+  const a = e.target.closest("a[data-group]");
+  const remembered = a && lastTab[a.dataset.group];
+  if (remembered && remembered !== "gate" && location.hash.slice(1).split("/")[0] !== remembered) {
+    e.preventDefault();
+    location.hash = remembered;
+  }
+});
 
 window.addEventListener("hashchange", () => show(location.hash.slice(1)));
 $("#menu").addEventListener("click", () => document.body.classList.toggle("nav-open"));
@@ -146,7 +183,19 @@ async function loadSummary() {
   $("#side-name").textContent = s.name;
   $("#side-state").textContent = s.session ? s.session : state;
   $("#side-doing").textContent = s.doing;
-  if (current === "overview") renderOverview();
+  if (current === "overview") { renderOverview(); loadQueue(); }
+}
+
+async function loadQueue() {
+  let data;
+  try { data = await api("/api/queue"); } catch { return; }
+  $("#queue").innerHTML = data.waiting.map(w => `
+    <a class="q-item" href="#discord/${w.guild_id || "@me"}/${w.channel_id}">
+      <div class="q-who"><b>${esc(w.author)}</b> <span class="muted">${w.guild ? `${esc(w.guild)} · ` : ""}${w.dm ? "dms" : `#${esc(w.channel)}`} · ${ago(w.t)}</span>
+      ${w.pace ? `<span class="badge pace" title="her reply pace there">${esc(w.pace)}</span>` : ""}${w.to_her ? '<span class="badge info">to her</span>' : ""}</div>
+      <div class="q-text">${esc(w.text)}</div>
+      <div class="q-eta muted">${esc(w.eta)}</div>
+    </a>`).join("") || '<span class="muted">nothing waiting, she\'s caught up</span>';
 }
 
 function renderOverview() {
@@ -409,81 +458,11 @@ async function loadPeople() {
 }
 
 $("#people-q").addEventListener("input", () => { clearTimeout(peopleTimer); peopleTimer = setTimeout(loadPeople, 250); });
-$("#people tbody").addEventListener("click", async e => {
+$("#people tbody").addEventListener("click", e => {
   const row = e.target.closest("tr[data-id]");
   if (!row) return;
   personId = row.dataset.id;
-  $$("#people tbody tr").forEach(r => r.classList.toggle("selected", r === row));
-  $("#person-head").textContent = row.querySelector("b").textContent;
-  $("#person").innerHTML = '<span class="muted">loading…</span>';
-  $("#person-actions").classList.remove("hidden");
-  try {
-    const p = await api(`/api/person/${personId}`);
-    $("#person").innerHTML = md(p.memory) + (p.feelings ? `\n\n${md(p.feelings)}` : "");
-  } catch (err) { $("#person").textContent = err.message; }
-});
-$("#person-actions").addEventListener("click", async e => {
-  const btn = e.target.closest("button[data-pcmd]");
-  if (!btn || !personId) return;
-  if (btn.dataset.confirm && !confirm(btn.dataset.confirm)) return;
-  const cmd = btn.dataset.pcmd.includes("{id}") ? btn.dataset.pcmd.replace("{id}", personId) : `${btn.dataset.pcmd} ${personId}`;
-  btn.disabled = true;
-  try { toast(await run(cmd)); } catch (err) { toast(err.message); }
-  btn.disabled = false;
-  loadPeople();
-});
-
-
-let serverRows = [];
-
-async function loadServers() {
-  let data;
-  try { data = await api("/api/servers"); } catch { return; }
-  serverRows = data.servers.map(s => ({
-    ...s,
-    channel_count: s.channels.length,
-    joins_vc: s.voice_excluded ? 0 : 1,
-    sleeps: s.sleep_excluded ? 0 : 1,
-    instant: s.no_delay ? 1 : 0,
-  }));
-  renderServers();
-}
-
-function renderServers() {
-  markSort("servers");
-  $("#servers tbody").innerHTML = sortRows(serverRows, sorts.servers).map(s => `
-    <tr data-id="${s.id}">
-      <td><b>${esc(s.name)}</b><div class="muted">${s.id}${s.away ? ` · ${esc(s.away)}` : ""}</div></td>
-      <td>${s.members ?? "–"}</td>
-      <td><select data-act="mode">${["safe", "normal", "unrestricted"].map(m => `<option${m === s.mode ? " selected" : ""}>${m}</option>`).join("")}</select></td>
-      <td><select data-act="media" title="strict: gifs up to pg, safe search strict. moderate: pg-13. off: no filter, only in age-restricted channels where everyone is a known adult">${["strict", "moderate", "off"].map(m => `<option${m === s.media ? " selected" : ""}>${m}</option>`).join("")}</select></td>
-      <td>${s.channels.map(c => `#${esc(c.name)}`).join(", ") || '<span class="muted">none</span>'}</td>
-      <td><input type="checkbox" data-act="voice"${s.voice_excluded ? "" : " checked"}></td>
-      <td><input type="checkbox" data-act="sleep"${s.sleep_excluded ? "" : " checked"}></td>
-      <td><input type="checkbox" data-act="instant" title="no reading or typing delays, no typing indicator, no slowing down in busy chats"${s.no_delay ? " checked" : ""}></td>
-      <td class="nowrap"><button class="ghost" data-act="channels">channels</button> <button class="ghost" data-act="notes">notes</button> <button class="ghost" data-act="setup" title="rules, questions and onboarding the server still wants">setup</button> <a class="btn ghost" href="#gate/${s.id}" title="verify buttons, captchas and whatever else the server puts in front of new people">get in</a> <button class="danger" data-act="leave">leave</button></td>
-    </tr>`).join("");
-}
-
-$("#servers tbody").addEventListener("change", async e => {
-  const row = e.target.closest("tr[data-id]");
-  const id = row.dataset.id, act = e.target.dataset.act;
-  const cmd = act === "mode" ? `modeset ${e.target.value} ${id}`
-    : act === "media" ? `mediafilter ${e.target.value} ${id}`
-    : act === "voice" ? `${e.target.checked ? "yesvoice" : "novoice"} ${id}`
-    : act === "sleep" ? `${e.target.checked ? "sleepinclude" : "sleepexclude"} ${id}`
-    : act === "instant" ? `${e.target.checked ? "nodelay" : "yesdelay"} ${id}` : null;
-  if (!cmd) return;
-  try { toast(await run(cmd)); } catch (err) { toast(err.message); }
-  loadServers();
-});
-$("#servers tbody").addEventListener("click", async e => {
-  const btn = e.target.closest("button[data-act=notes]");
-  if (!btn) return;
-  const row = btn.closest("tr");
-  $("#server-head").textContent = `What she knows about ${row.querySelector("b").textContent}`;
-  $("#server-notes").innerHTML = '<span class="muted">loading…</span>';
-  try { $("#server-notes").innerHTML = md(await run(`mem ${row.dataset.id}`)); } catch (err) { $("#server-notes").textContent = err.message; }
+  location.hash = `memory/${personId}`;
 });
 
 
@@ -509,88 +488,6 @@ function renderJobs() {
 $("#stats-refresh").addEventListener("click", loadStats);
 
 
-let settingsLoaded = false;
-
-function field(o) {
-  const v = o.value;
-  if (o.kind === "bool") return `<input type="checkbox"${v ? " checked" : ""}>`;
-  if (o.kind === "choice") return `<select>${o.choices.map(c => `<option${String(v) === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
-  if (o.kind === "int" || o.kind === "float") return `<input type="number" step="${o.kind === "int" ? 1 : "any"}" value="${esc(v)}">`;
-  if (o.kind === "range") return `<input type="number" step="any" data-i="0" value="${esc(v?.[0])}"> to <input type="number" step="any" data-i="1" value="${esc(v?.[1])}">`;
-  if (o.kind === "list") return `<textarea placeholder="one per line">${esc((v || []).join("\n"))}</textarea>`;
-  const text = v === null || v === undefined ? "" : String(v);
-  return text.length > 70 ? `<textarea>${esc(text)}</textarea>` : `<input value="${esc(text)}">`;
-}
-
-function valueOf(o, box) {
-  if (o.kind === "bool") return $("input", box).checked;
-  if (o.kind === "choice") return $("select", box).value;
-  if (o.kind === "int") return parseInt($("input", box).value, 10);
-  if (o.kind === "float") return parseFloat($("input", box).value);
-  if (o.kind === "range") return $$("input", box).map(i => Number(i.value));
-  if (o.kind === "list") {
-    const items = $("textarea", box).value.split("\n").map(s => s.trim()).filter(Boolean);
-    const numeric = o.live_list || (o.default.length && o.default.every(x => typeof x === "number"));
-    return numeric ? items.map(Number) : items;
-  }
-  return ($("input", box) || $("textarea", box)).value;
-}
-
-async function loadSettings() {
-  if (settingsLoaded) return;
-  let data;
-  try { data = await api("/api/config"); } catch { return; }
-  settingsLoaded = true;
-  $("#settings-file").textContent = data.file;
-  const root = $("#settings");
-  root.innerHTML = "";
-  for (const section of data.sections) {
-    const details = document.createElement("details");
-    details.className = "section";
-    details.innerHTML = `<summary>${esc(section.title)} <span class="muted">(${section.options.length})</span></summary>`;
-    for (const o of section.options) {
-      const row = document.createElement("div");
-      row.className = "opt";
-      row.dataset.search = `${o.key} ${o.doc}`.toLowerCase();
-      row.innerHTML = `<div class="key">${esc(o.key)}</div><div class="field">${field(o)}<span class="state"></span></div><div class="doc">${esc(o.doc)}</div>`;
-      const save = async () => {
-        const state = $(".state", row);
-        state.className = "state";
-        state.textContent = "saving…";
-        try {
-          const r = await api("/api/config", { key: o.key, value: valueOf(o, row) });
-          o.value = r.value;
-          state.className = "state ok";
-          state.textContent = "saved";
-          row.classList.add("changed");
-          $("#settings-notice").classList.remove("hidden");
-        } catch (err) {
-          state.className = "state err";
-          state.textContent = err.message;
-        }
-      };
-      $$("input, select, textarea", row).forEach(el => el.addEventListener("change", save));
-      details.appendChild(row);
-    }
-    root.appendChild(details);
-  }
-}
-
-$("#settings-q").addEventListener("input", e => {
-  const q = e.target.value.trim().toLowerCase();
-  $$("#settings .section").forEach(section => {
-    let any = false;
-    $$(".opt", section).forEach(row => {
-      const hit = !q || row.dataset.search.includes(q);
-      row.classList.toggle("hidden", !hit);
-      any = any || hit;
-    });
-    section.classList.toggle("hidden", !any);
-    section.open = Boolean(q) && any;
-  });
-});
-
-
 $("#logout").addEventListener("click", async () => {
   try { await api("/api/auth/logout", {}); } catch { }
   location.reload();
@@ -610,16 +507,13 @@ $("#pin-form").addEventListener("submit", async e => {
 });
 
 
-pages.overview = () => { renderOverview(); loadTimeline(); };
+pages.overview = () => { renderOverview(); loadTimeline(); loadQueue(); };
 pages.activity = () => { const box = $("#log"); box.scrollTop = box.scrollHeight; };
 pages.commands = () => { loadCommands(); $("#console-text").focus(); };
 pages.people = loadPeople;
-pages.servers = loadServers;
 pages.stats = loadStats;
 resort.people = loadPeople;
-resort.servers = renderServers;
 resort.jobs = renderJobs;
-pages.settings = loadSettings;
 
 function boot() {
   loadSummary().then(() => show(location.hash.slice(1) || "overview"));

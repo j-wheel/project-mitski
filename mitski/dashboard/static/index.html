@@ -10,6 +10,7 @@
   <header class="topbar">
     <button class="menu" id="menu" aria-label="menu">☰</button>
     <a class="brand" href="#overview"><b>mitski</b> dashboard</a>
+    <button class="jump" id="jump-open" title="jump anywhere or run a command (ctrl+k)"><span>⌕</span> jump to anything… <kbd>ctrl k</kbd></button>
     <div class="top-status">
       <span class="dot" id="dot"></span><span id="top-name">connecting…</span>
       <span class="muted" id="top-up"></span>
@@ -24,470 +25,440 @@
       <div class="side-line muted" id="side-doing"></div>
     </div>
     <div class="nav-title">MAIN</div>
-    <a href="#overview" data-page="overview"><i>◉</i> Overview</a>
-    <a href="#activity" data-page="activity"><i>≡</i> Live log</a>
-    <a href="#commands" data-page="commands"><i>›_</i> Commands</a>
-    <a href="#her" data-page="her"><i>♡</i> Her day &amp; mood</a>
+    <a href="#overview" data-group="overview"><i>◉</i> Overview</a>
+    <a href="#activity" data-group="console"><i>›_</i> Console <span class="nav-sub">log &amp; commands</span></a>
+    <a href="#her" data-group="her"><i>♡</i> Her day &amp; mood</a>
     <div class="nav-title">HER WORLD</div>
-    <a href="#people" data-page="people"><i>☺</i> People</a>
-    <a href="#memory" data-page="memory"><i>❖</i> Memory</a>
-    <a href="#graph" data-page="graph"><i>✷</i> Relationships</a>
-    <a href="#words" data-page="words"><i>Aa</i> Words</a>
-    <a href="#chats" data-page="chats"><i>✉</i> Chat history</a>
-    <a href="#servers" data-page="servers"><i>▦</i> Servers</a>
-    <a href="#browse" data-page="browse"><i>#</i> Browse</a>
-    <div class="nav-title">HER ACCOUNT</div>
-    <a href="#dms" data-page="dms"><i>✎</i> DMs</a>
-    <a href="#friends" data-page="friends"><i>♥</i> Friends &amp; blocked</a>
+    <a href="#discord" data-group="discord"><i>▦</i> Discord <span class="nav-sub">servers, channels &amp; dms</span></a>
+    <a href="#people" data-group="people"><i>☺</i> People <span class="nav-sub">memory &amp; friends</span></a>
+    <a href="#graph" data-group="insights"><i>✷</i> Insights <span class="nav-sub">maps, words &amp; chats</span></a>
     <div class="nav-title">SYSTEM</div>
-    <a href="#health" data-page="health"><i>✚</i> Health &amp; backups</a>
-    <a href="#stats" data-page="stats"><i>▤</i> Stats</a>
-    <a href="#settings" data-page="settings"><i>⚙</i> Settings</a>
+    <a href="#health" data-group="system"><i>✚</i> System <span class="nav-sub">health, backups &amp; gpu</span></a>
+    <a href="#settings" data-group="settings"><i>⚙</i> Settings</a>
   </nav>
 
   <main class="content" id="content">
-    <section class="page" id="page-overview">
-      <h1>Overview</h1>
-      <div class="boxes">
-        <div class="small-box aqua"><div class="num" id="b-replies">–</div><div class="label">Replies sent (24h)</div><div class="foot" id="b-replies-foot"></div></div>
-        <div class="small-box green"><div class="num" id="b-messages">–</div><div class="label">Messages she read (24h)</div><div class="foot" id="b-messages-foot"></div></div>
-        <div class="small-box yellow"><div class="num" id="b-gpu">–</div><div class="label">GPU busy</div><div class="foot" id="b-gpu-foot"></div></div>
-        <div class="small-box red"><div class="num" id="b-latency">–</div><div class="label">Time to first message (p50)</div><div class="foot" id="b-latency-foot"></div></div>
-      </div>
-      <div class="row">
-        <div class="card wide">
-          <div class="card-head">Activity over the last 24 hours</div>
-          <div class="card-body">
-            <canvas id="chart" height="220"></canvas>
-            <div class="legend"><span class="key messages"></span> messages she read <span class="key replies"></span> replies she sent <span class="key gpu"></span> GPU minutes</div>
+    <section class="group" id="group-overview">
+      <section class="page" id="page-overview">
+        <h1>Overview</h1>
+        <div class="boxes">
+          <div class="small-box aqua"><div class="num" id="b-replies">–</div><div class="label">Replies sent (24h)</div><div class="foot" id="b-replies-foot"></div></div>
+          <div class="small-box green"><div class="num" id="b-messages">–</div><div class="label">Messages she read (24h)</div><div class="foot" id="b-messages-foot"></div></div>
+          <div class="small-box yellow"><div class="num" id="b-gpu">–</div><div class="label">GPU busy</div><div class="foot" id="b-gpu-foot"></div></div>
+          <div class="small-box red"><div class="num" id="b-latency">–</div><div class="label">Time to first message (p50)</div><div class="foot" id="b-latency-foot"></div></div>
+        </div>
+        <div class="row">
+          <div class="card wide">
+            <div class="card-head">Activity over the last 24 hours</div>
+            <div class="card-body">
+              <canvas id="chart" height="220"></canvas>
+              <div class="legend"><span class="key messages"></span> messages she read <span class="key replies"></span> replies she sent <span class="key gpu"></span> GPU minutes</div>
+            </div>
+          </div>
+          <div class="card narrow">
+            <div class="card-head">Right now</div>
+            <div class="card-body">
+              <table class="kv" id="now"></table>
+            </div>
           </div>
         </div>
-        <div class="card narrow">
-          <div class="card-head">Right now</div>
-          <div class="card-body">
-            <table class="kv" id="now"></table>
+        <div class="row">
+          <div class="card wide">
+            <div class="card-head">Waiting to answer <span class="muted">messages she's seen and hasn't answered yet, with when she'll get to them</span></div>
+            <div class="card-body"><div class="queue" id="queue"><span class="muted">nothing waiting</span></div></div>
+          </div>
+          <div class="card narrow">
+            <div class="card-head">Quick actions</div>
+            <div class="card-body actions">
+              <button data-cmd="maintenance">Run maintenance</button>
+              <button data-cmd="practice">Practise now</button>
+              <button data-cmd="routine redo">Replan her day</button>
+              <button data-cmd="maintenance stop" class="ghost">Stop maintenance / practice</button>
+              <button data-cmd="reload" class="warn" data-confirm="Reload her? She restarts in a few seconds.">Reload</button>
+              <button data-cmd="shutdown" class="danger" data-confirm="Turn her off? She finishes what she's doing, saves and goes offline.">Shut down</button>
+              <pre class="output" id="action-out"></pre>
+            </div>
           </div>
         </div>
-      </div>
-      <div class="row">
-        <div class="card wide">
+        <div class="card">
           <div class="card-head">Recent activity <a class="head-link" href="#activity">full log →</a></div>
           <div class="card-body"><div class="log small" id="overview-log"></div></div>
         </div>
-        <div class="card narrow">
-          <div class="card-head">Quick actions</div>
-          <div class="card-body actions">
-            <button data-cmd="maintenance">Run maintenance</button>
-            <button data-cmd="practice">Practise now</button>
-            <button data-cmd="routine redo">Replan her day</button>
-            <button data-cmd="maintenance stop" class="ghost">Stop maintenance / practice</button>
-            <button data-cmd="reload" class="warn" data-confirm="Reload her? She restarts in a few seconds.">Reload</button>
-            <button data-cmd="shutdown" class="danger" data-confirm="Turn her off? She finishes what she's doing, saves and goes offline.">Shut down</button>
-            <pre class="output" id="action-out"></pre>
+      </section>
+    </section>
+
+    <section class="group" id="group-console">
+      <h1>Console</h1>
+      <div class="tabs page-tabs" data-tabs="console"></div>
+      <section class="page" id="page-activity">
+        <div class="card">
+          <div class="card-head toolbar">
+            <select id="log-level">
+              <option value="TRACE">everything, with how she thinks</option>
+              <option value="DEBUG">debug and up</option>
+              <option value="INFO" selected>info and up</option>
+              <option value="WARNING">warnings and errors</option>
+            </select>
+            <input id="log-filter" placeholder="filter: text or logger (pipeline, memory, llm…)">
+            <label><input type="checkbox" id="log-follow" checked> follow</label>
+            <button id="log-pause" class="ghost">pause</button>
+            <button id="log-clear" class="ghost">clear</button>
+            <span class="muted" id="log-count"></span>
+          </div>
+          <div class="card-body"><div class="log" id="log"></div></div>
+        </div>
+      </section>
+      <section class="page" id="page-commands">
+        <div class="row">
+          <div class="card wide">
+            <div class="card-head">Console <span class="muted">same commands as in discord, run as her owner</span></div>
+            <div class="card-body">
+              <div class="console" id="console"></div>
+              <form class="console-input" id="console-form">
+                <span class="prompt" id="console-prefix">.</span>
+                <input id="console-text" autocomplete="off" placeholder="stats, mem anna, mood, routine, paces, help…">
+                <button>Run</button>
+              </form>
+            </div>
+          </div>
+          <div class="card narrow">
+            <div class="card-head">All commands</div>
+            <div class="card-body"><input id="cmd-filter" placeholder="search"><div class="cmd-list" id="cmd-list"></div></div>
           </div>
         </div>
-      </div>
+      </section>
     </section>
 
-    <section class="page" id="page-activity">
-      <h1>Live log</h1>
-      <div class="card">
-        <div class="card-head toolbar">
-          <select id="log-level">
-            <option value="TRACE">everything, with how she thinks</option>
-            <option value="DEBUG">debug and up</option>
-            <option value="INFO" selected>info and up</option>
-            <option value="WARNING">warnings and errors</option>
-          </select>
-          <input id="log-filter" placeholder="filter: text or logger (pipeline, memory, llm…)">
-          <label><input type="checkbox" id="log-follow" checked> follow</label>
-          <button id="log-pause" class="ghost">pause</button>
-          <button id="log-clear" class="ghost">clear</button>
-          <span class="muted" id="log-count"></span>
+    <section class="group" id="group-her">
+      <section class="page" id="page-her">
+        <h1>Her day &amp; mood</h1>
+        <div class="card">
+          <div class="card-head">Her next 24 hours <span class="muted" id="her-doing"></span>
+            <span class="head-btn"><button class="ghost" data-cmd="free 60">free for an hour</button> <button class="ghost" data-cmd="busy 30 busy">busy for 30m</button> <button class="ghost" data-cmd="routine redo">replan today</button></span></div>
+          <div class="card-body"><div class="timeline" id="timeline"></div><div class="md small-text" id="her-plan"></div></div>
         </div>
-        <div class="card-body"><div class="log" id="log"></div></div>
-      </div>
-    </section>
-
-    <section class="page" id="page-commands">
-      <h1>Commands</h1>
-      <div class="row">
-        <div class="card wide">
-          <div class="card-head">Console <span class="muted">same commands as in discord, run as her owner</span></div>
-          <div class="card-body">
-            <div class="console" id="console"></div>
-            <form class="console-input" id="console-form">
-              <span class="prompt" id="console-prefix">.</span>
-              <input id="console-text" autocomplete="off" placeholder="stats, mem anna, mood, routine, help…">
-              <button>Run</button>
-            </form>
+        <div class="row">
+          <div class="card narrow">
+            <div class="card-head">How she feels right now</div>
+            <div class="card-body"><div id="mood-bars"></div></div>
+          </div>
+          <div class="card wide">
+            <div class="card-head">Her mood over the day <span class="muted">sampled every 10 minutes while the dashboard runs</span></div>
+            <div class="card-body"><canvas id="mood-chart" height="220"></canvas><div class="legend" id="mood-legend"></div></div>
           </div>
         </div>
-        <div class="card narrow">
-          <div class="card-head">All commands</div>
-          <div class="card-body"><input id="cmd-filter" placeholder="search"><div class="cmd-list" id="cmd-list"></div></div>
+        <div class="row">
+          <div class="card narrow">
+            <div class="card-head">Her body</div>
+            <div class="card-body" id="body-card"></div>
+          </div>
+          <div class="card narrow">
+            <div class="card-head">Drift checks <span class="muted">how much she sounds like herself</span></div>
+            <div class="card-body"><canvas id="drift-chart" height="160"></canvas><div class="small-text muted" id="drift-last"></div></div>
+          </div>
+          <div class="card narrow">
+            <div class="card-head">Her X account &amp; practice</div>
+            <div class="card-body"><div class="small-text" id="tweets"></div><div class="small-text muted" id="practice-line"></div></div>
+          </div>
         </div>
-      </div>
+      </section>
     </section>
 
-    <section class="page" id="page-people">
+    <section class="group" id="group-discord">
+      <section class="page" id="page-discord">
+        <h1>Discord</h1>
+        <div class="row">
+          <div class="card narrow mem-side br-side">
+            <div class="card-head toolbar"><input id="dc-q" placeholder="find a server, channel or dm"></div>
+            <div class="card-body mem-list" id="dc-list"><span class="muted">loading…</span></div>
+            <form class="card-body pin-form hidden" id="dc-new-dm" autocomplete="off"><input id="dc-new-id" placeholder="message a user id" style="flex:1;width:auto"><button>open</button></form>
+          </div>
+          <div class="card wide">
+            <div class="card-head" id="dc-head">Pick a server</div>
+            <div class="card-body">
+              <div class="hidden" id="dc-home"></div>
+              <div class="hidden" id="dc-join">
+                <form class="pin-form" id="join-form" autocomplete="off">
+                  <input id="join-url" placeholder="discord.gg/... or an invite code" style="flex:1;min-width:260px">
+                  <button>Look it up</button>
+                </form>
+                <div class="small-text muted">You see the server first, then she joins from her account. A captcha, rules or questions show up here if the server asks for them.</div>
+                <div id="join-preview"></div>
+              </div>
+              <div class="dm-log hidden" id="dc-log"></div>
+              <div class="br-replying hidden" id="dc-replying">replying to <b id="dc-replying-to"></b> <button type="button" class="ghost mini" id="dc-cancel-reply">×</button></div>
+              <form class="dm-compose hidden" id="dc-compose" autocomplete="off">
+                <textarea id="dc-text" placeholder="write as her (enter sends, shift+enter for a new line)" rows="2"></textarea>
+                <button>Send as her</button>
+              </form>
+            </div>
+          </div>
+          <div class="card narrow dc-panel-card">
+            <div class="card-head" id="dc-panel-head">Settings</div>
+            <div class="card-body" id="dc-panel"></div>
+          </div>
+        </div>
+      </section>
+      <section class="page" id="page-gate">
+        <h1 id="gate-title">Getting her in</h1>
+        <div class="card">
+          <div class="card-head">What the server wants from her <button class="ghost head-btn" id="gate-refresh">refresh</button></div>
+          <div class="card-body" id="gate-status"><span class="muted">pick "get in" on a server</span></div>
+        </div>
+        <div class="row">
+          <div class="card wide">
+            <div class="card-head"><div class="tabs" id="gate-tabs"></div></div>
+            <div class="card-body">
+              <div class="gate-log" id="gate-log"></div>
+              <form class="dm-compose" id="gate-compose" autocomplete="off">
+                <textarea id="gate-text" placeholder="type in this channel as her (a code, !verify, I agree...)"></textarea>
+                <button>Send</button>
+                <button type="button" class="ghost" id="gate-slash">/ commands</button>
+              </form>
+              <div id="gate-commands"></div>
+            </div>
+          </div>
+          <div class="card narrow">
+            <div class="card-head">Replies to her <span class="muted">what bots show only her, and bot dms</span></div>
+            <div class="card-body"><div class="gate-log" id="gate-replies"><span class="muted">nothing yet. click something and the bot's answer shows up here</span></div></div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section class="group" id="group-people">
       <h1>People</h1>
-      <div class="row">
-        <div class="card wide">
+      <div class="tabs page-tabs" data-tabs="people"></div>
+      <section class="page" id="page-people">
+        <div class="card">
           <div class="card-head toolbar"><input id="people-q" placeholder="search by name, username or id"><span class="muted" id="people-count"></span></div>
           <div class="card-body table-wrap">
             <table class="grid" id="people">
               <thead><tr><th data-sort="name">Name</th><th data-sort="talks">Talks</th><th data-sort="facts">Facts</th><th data-sort="like">Like</th><th data-sort="trust">Trust</th><th data-sort="hurt">Hurt</th><th data-sort="last_seen">Last seen</th></tr></thead>
               <tbody></tbody>
             </table>
+            <div class="small-text muted">click someone to open everything she remembers about them</div>
           </div>
         </div>
-        <div class="card narrow">
-          <div class="card-head" id="person-head">Pick someone</div>
-          <div class="card-body">
-            <div class="actions hidden" id="person-actions">
-              <button id="person-browse">Browse their memory →</button>
-              <button id="person-dm" class="ghost">Read / send dms →</button>
-              <button data-pcmd="mem update">Write notes now</button>
-              <button data-pcmd="mem reflect">Rethink them</button>
-              <button data-pcmd="feel {id} reset" class="ghost" data-confirm="Reset how she feels about them?">Reset feelings</button>
-              <button data-pcmd="block" class="danger" data-confirm="Block them on discord?">Block</button>
+      </section>
+      <section class="page" id="page-memory">
+        <div class="row">
+          <div class="card narrow mem-side">
+            <div class="card-head toolbar"><input id="mem-q" placeholder="find someone"></div>
+            <div class="card-body mem-list" id="mem-list"></div>
+          </div>
+          <div class="card wide">
+            <div class="card-head" id="mem-head">Pick someone, or <a href="#memory/her">what she remembers about herself</a></div>
+            <div class="card-body" id="mem-body"><span class="muted">Everything she remembers about a person shows up here: who they are, every fact and the older versions of it, past conversations, open threads, inside jokes and how she feels about them. You can forget things or add them by hand.</span></div>
+          </div>
+        </div>
+      </section>
+      <section class="page" id="page-friends">
+        <div class="card">
+          <div class="card-head toolbar">
+            <div class="tabs" id="f-tabs"></div>
+            <input id="f-q" placeholder="search" style="max-width:240px">
+          </div>
+          <div class="card-body"><div class="friend-grid" id="friends"></div></div>
+        </div>
+      </section>
+    </section>
+
+    <section class="group" id="group-insights">
+      <h1>Insights</h1>
+      <div class="tabs page-tabs" data-tabs="insights"></div>
+      <section class="page" id="page-graph">
+        <div class="card">
+          <div class="card-head toolbar">
+            <div class="tabs" id="map-tabs">
+              <button type="button" class="tab on" data-map="her">her &amp; them</button>
+              <button type="button" class="tab" data-map="social">who knows who</button>
+              <button type="button" class="tab" data-map="countries">countries</button>
+              <button type="button" class="tab" data-map="interests">interests</button>
             </div>
-            <div class="md" id="person"></div>
+            <input id="g-find" placeholder="find someone" style="max-width:200px">
+            <button class="ghost" id="g-reset">reset view</button>
+            <span class="muted" id="g-count"></span>
           </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-servers">
-      <h1>Servers</h1>
-      <div class="card">
-        <div class="card-head">Join a server</div>
-        <div class="card-body">
-          <form class="pin-form" id="join-form" autocomplete="off">
-            <input id="join-url" placeholder="discord.gg/... or an invite code" style="flex:1;min-width:260px">
-            <button>Look it up</button>
-          </form>
-          <div id="join-preview"></div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-body table-wrap">
-          <table class="grid" id="servers">
-            <thead><tr><th data-sort="name">Server</th><th data-sort="members">Members</th><th data-sort="mode">Mode</th><th data-sort="media" title="how filtered her gifs and the pictures she posts are">Gifs &amp; pictures</th><th data-sort="channel_count">Her channels</th><th data-sort="joins_vc">Joins vc by herself</th><th data-sort="sleeps">Sleeps there</th><th data-sort="instant">No delays</th><th></th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </div>
-      <div class="card hidden" id="channels-card">
-        <div class="card-head" id="channels-head">Her channels</div>
-        <div class="card-body"><div class="channel-grid" id="channels"></div></div>
-      </div>
-      <div class="card">
-        <div class="card-head" id="server-head">What she knows about a server</div>
-        <div class="card-body"><div class="md" id="server-notes"><span class="muted">pick "notes" on a server</span></div></div>
-      </div>
-    </section>
-
-    <section class="page" id="page-gate">
-      <h1 id="gate-title">Getting her in</h1>
-      <div class="card">
-        <div class="card-head">What the server wants from her <button class="ghost head-btn" id="gate-refresh">refresh</button></div>
-        <div class="card-body" id="gate-status"><span class="muted">pick "get in" on a server</span></div>
-      </div>
-      <div class="row">
-        <div class="card wide">
-          <div class="card-head"><div class="tabs" id="gate-tabs"></div></div>
-          <div class="card-body">
-            <div class="gate-log" id="gate-log"></div>
-            <form class="dm-compose" id="gate-compose" autocomplete="off">
-              <textarea id="gate-text" placeholder="type in this channel as her (a code, !verify, I agree...)"></textarea>
-              <button>Send</button>
-              <button type="button" class="ghost" id="gate-slash">/ commands</button>
+          <div class="card-head toolbar map-controls" data-for="her">
+            <label><input type="checkbox" id="g-her" checked> her and them</label>
+            <label><input type="checkbox" id="g-mentions" checked> mentioned in her memory</label>
+            <label><input type="checkbox" id="g-talks" checked> talk to each other</label>
+            <label>at least <input type="number" id="g-min" value="3" min="0" style="width:60px"> talks</label>
+          </div>
+          <div class="card-head toolbar map-controls hidden" data-for="social">
+            <label><input type="checkbox" id="s-groups" checked> friend groups</label>
+            <label><input type="checkbox" id="s-talks" checked> people who talk to each other</label>
+            <label>at least <input type="number" id="s-min" value="2" min="0" style="width:60px"> times</label>
+            <label><input type="checkbox" id="s-her"> her discord friends</label>
+            <form class="pin-form" id="s-path-form" autocomplete="off">
+              how do <input id="s-from" list="s-names" placeholder="someone" style="width:130px">
+              and <input id="s-to" list="s-names" placeholder="someone else" style="width:130px"> know each other?
+              <button>show</button>
             </form>
-            <div id="gate-commands"></div>
+            <datalist id="s-names"></datalist>
+          </div>
+          <div class="card-head toolbar map-controls hidden" data-for="countries">
+            <label><input type="checkbox" id="c-from" checked> where they're originally from</label>
+            <label><input type="checkbox" id="c-unknown"> people with no known country</label>
+            <label><input type="checkbox" id="c-grid" checked> globe grid</label>
+          </div>
+          <div class="card-head toolbar map-controls hidden" data-for="interests">
+            <label><input type="checkbox" id="i-games" checked> games</label>
+            <label><input type="checkbox" id="i-music" checked> music</label>
+            <label><input type="checkbox" id="i-media" checked> shows &amp; media</label>
+            <label><input type="checkbox" id="i-likes" checked> other likes</label>
+            <label>shared by at least <input type="number" id="i-min" value="2" min="1" style="width:60px"> people</label>
+            <label><input type="checkbox" id="i-similar" checked> who's alike</label>
+          </div>
+          <div class="card-body graph-wrap">
+            <canvas id="graph"></canvas>
+            <div class="graph-tip hidden" id="g-tip"></div>
+            <div class="map-info hidden" id="map-info"></div>
+            <div class="legend" id="g-legend"></div>
           </div>
         </div>
-        <div class="card narrow">
-          <div class="card-head">Replies to her <span class="muted">what bots show only her, and bot dms</span></div>
-          <div class="card-body"><div class="gate-log" id="gate-replies"><span class="muted">nothing yet. click something and the bot's answer shows up here</span></div></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-her">
-      <h1>Her day &amp; mood</h1>
-      <div class="card">
-        <div class="card-head">Her next 24 hours <span class="muted" id="her-doing"></span>
-          <span class="head-btn"><button class="ghost" data-cmd="free 60">free for an hour</button> <button class="ghost" data-cmd="busy 30 busy">busy for 30m</button> <button class="ghost" data-cmd="routine redo">replan today</button></span></div>
-        <div class="card-body"><div class="timeline" id="timeline"></div><div class="md small-text" id="her-plan"></div></div>
-      </div>
-      <div class="row">
-        <div class="card narrow">
-          <div class="card-head">How she feels right now</div>
-          <div class="card-body"><div id="mood-bars"></div></div>
-        </div>
-        <div class="card wide">
-          <div class="card-head">Her mood over the day <span class="muted">sampled every 10 minutes while the dashboard runs</span></div>
-          <div class="card-body"><canvas id="mood-chart" height="220"></canvas><div class="legend" id="mood-legend"></div></div>
-        </div>
-      </div>
-      <div class="row">
-        <div class="card narrow">
-          <div class="card-head">Her body</div>
-          <div class="card-body" id="body-card"></div>
-        </div>
-        <div class="card narrow">
-          <div class="card-head">Drift checks <span class="muted">how much she sounds like herself</span></div>
-          <div class="card-body"><canvas id="drift-chart" height="160"></canvas><div class="small-text muted" id="drift-last"></div></div>
-        </div>
-        <div class="card narrow">
-          <div class="card-head">Her X account &amp; practice</div>
-          <div class="card-body"><div class="small-text" id="tweets"></div><div class="small-text muted" id="practice-line"></div></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-memory">
-      <h1>Memory</h1>
-      <div class="row">
-        <div class="card narrow mem-side">
-          <div class="card-head toolbar"><input id="mem-q" placeholder="find someone"></div>
-          <div class="card-body mem-list" id="mem-list"></div>
-        </div>
-        <div class="card wide">
-          <div class="card-head" id="mem-head">Pick someone, or <a href="#memory/her">what she remembers about herself</a></div>
-          <div class="card-body" id="mem-body"><span class="muted">Everything she remembers about a person shows up here: who they are, every fact and the older versions of it, past conversations, open threads, inside jokes and how she feels about them. You can forget things or add them by hand.</span></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-graph">
-      <h1>Relationships</h1>
-      <div class="card">
-        <div class="card-head toolbar">
-          <div class="tabs" id="map-tabs">
-            <button type="button" class="tab on" data-map="her">her &amp; them</button>
-            <button type="button" class="tab" data-map="social">who knows who</button>
-            <button type="button" class="tab" data-map="countries">countries</button>
-            <button type="button" class="tab" data-map="interests">interests</button>
+      </section>
+      <section class="page" id="page-words">
+        <div class="card">
+          <div class="card-head toolbar">
+            <label>whose words <select id="w-who"><option value="her">hers</option><option value="all">everyone else</option></select></label>
+            <label>from the last <select id="w-days"><option>7</option><option selected>30</option><option>90</option><option>365</option></select> days</label>
+            <span class="muted" id="w-count"></span>
           </div>
-          <input id="g-find" placeholder="find someone" style="max-width:200px">
-          <button class="ghost" id="g-reset">reset view</button>
-          <span class="muted" id="g-count"></span>
+          <div class="card-body"><canvas id="cloud" height="380"></canvas><div class="legend">bigger = used more · click a word to grow a word tree from it</div></div>
         </div>
-        <div class="card-head toolbar map-controls" data-for="her">
-          <label><input type="checkbox" id="g-her" checked> her and them</label>
-          <label><input type="checkbox" id="g-mentions" checked> mentioned in her memory</label>
-          <label><input type="checkbox" id="g-talks" checked> talk to each other</label>
-          <label>at least <input type="number" id="g-min" value="3" min="0" style="width:60px"> talks</label>
+        <div class="card">
+          <div class="card-head">Emoji <span class="muted">bigger = used more · drag them around, they bump into each other</span></div>
+          <div class="card-body"><canvas id="bubbles" height="320"></canvas></div>
         </div>
-        <div class="card-head toolbar map-controls hidden" data-for="social">
-          <label><input type="checkbox" id="s-groups" checked> friend groups</label>
-          <label><input type="checkbox" id="s-talks" checked> people who talk to each other</label>
-          <label>at least <input type="number" id="s-min" value="2" min="0" style="width:60px"> times</label>
-          <label><input type="checkbox" id="s-her"> her discord friends</label>
-          <form class="pin-form" id="s-path-form" autocomplete="off">
-            how do <input id="s-from" list="s-names" placeholder="someone" style="width:130px">
-            and <input id="s-to" list="s-names" placeholder="someone else" style="width:130px"> know each other?
-            <button>show</button>
-          </form>
-          <datalist id="s-names"></datalist>
+        <div class="card">
+          <div class="card-head toolbar">
+            Word tree for <input id="t-root" placeholder="a word, like omg" style="max-width:200px">
+            <select id="t-dir"><option value="after">what comes after</option><option value="before">what comes before</option></select>
+            <span class="muted" id="t-count"></span>
+          </div>
+          <div class="card-body tree-wrap"><svg id="tree"></svg></div>
         </div>
-        <div class="card-head toolbar map-controls hidden" data-for="countries">
-          <label><input type="checkbox" id="c-from" checked> where they're originally from</label>
-          <label><input type="checkbox" id="c-unknown"> people with no known country</label>
-          <label><input type="checkbox" id="c-grid" checked> globe grid</label>
+      </section>
+      <section class="page" id="page-chats">
+        <div class="card">
+          <div class="card-head toolbar">
+            <input id="c-q" placeholder="search what was said">
+            <select id="c-who"><option value="">everyone</option><option value="her">her</option></select>
+            <select id="c-days"><option>7</option><option>30</option><option selected>90</option><option>365</option></select>
+            <span class="muted" id="c-count"></span>
+          </div>
+          <div class="card-body chat-results" id="c-results"><span class="muted">type to search the messages she keeps (CHAT_HISTORY)</span></div>
         </div>
-        <div class="card-head toolbar map-controls hidden" data-for="interests">
-          <label><input type="checkbox" id="i-games" checked> games</label>
-          <label><input type="checkbox" id="i-music" checked> music</label>
-          <label><input type="checkbox" id="i-media" checked> shows &amp; media</label>
-          <label><input type="checkbox" id="i-likes" checked> other likes</label>
-          <label>shared by at least <input type="number" id="i-min" value="2" min="1" style="width:60px"> people</label>
-          <label><input type="checkbox" id="i-similar" checked> who's alike</label>
-        </div>
-        <div class="card-body graph-wrap">
-          <canvas id="graph"></canvas>
-          <div class="graph-tip hidden" id="g-tip"></div>
-          <div class="map-info hidden" id="map-info"></div>
-          <div class="legend" id="g-legend"></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-words">
-      <h1>Words</h1>
-      <div class="card">
-        <div class="card-head toolbar">
-          <label>whose words <select id="w-who"><option value="her">hers</option><option value="all">everyone else</option></select></label>
-          <label>from the last <select id="w-days"><option>7</option><option selected>30</option><option>90</option><option>365</option></select> days</label>
-          <span class="muted" id="w-count"></span>
-        </div>
-        <div class="card-body"><canvas id="cloud" height="380"></canvas><div class="legend">bigger = used more · click a word to grow a word tree from it</div></div>
-      </div>
-      <div class="card">
-        <div class="card-head">Emoji <span class="muted">bigger = used more · drag them around, they bump into each other</span></div>
-        <div class="card-body"><canvas id="bubbles" height="320"></canvas></div>
-      </div>
-      <div class="card">
-        <div class="card-head toolbar">
-          Word tree for <input id="t-root" placeholder="a word, like omg" style="max-width:200px">
-          <select id="t-dir"><option value="after">what comes after</option><option value="before">what comes before</option></select>
-          <span class="muted" id="t-count"></span>
-        </div>
-        <div class="card-body tree-wrap"><svg id="tree"></svg></div>
-      </div>
-    </section>
-
-    <section class="page" id="page-chats">
-      <h1>Chat history</h1>
-      <div class="card">
-        <div class="card-head toolbar">
-          <input id="c-q" placeholder="search what was said">
-          <select id="c-who"><option value="">everyone</option><option value="her">her</option></select>
-          <select id="c-days"><option>7</option><option>30</option><option selected>90</option><option>365</option></select>
-          <span class="muted" id="c-count"></span>
-        </div>
-        <div class="card-body chat-results" id="c-results"><span class="muted">type to search the messages she keeps (CHAT_HISTORY)</span></div>
-      </div>
-      <div class="row">
-        <div class="card wide">
-          <div class="card-head">When people talk <span class="muted">last 30 days, her time zone</span>
-            <select id="h-who" class="head-btn"><option value="">everyone else</option><option value="her">her</option></select></div>
-          <div class="card-body"><div class="heatmap" id="heatmap"></div></div>
-        </div>
-        <div class="card narrow">
-          <div class="card-head">Messages per day</div>
-          <div class="card-body"><canvas id="daily" height="200"></canvas><div class="legend"><span class="key messages"></span> theirs <span class="key replies"></span> hers</div></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-browse">
-      <h1>Browse</h1>
-      <div class="row">
-        <div class="card narrow mem-side br-side">
-          <div class="card-head toolbar"><input id="br-q" placeholder="find a server or channel"></div>
-          <div class="card-body mem-list" id="br-list"><span class="muted">loading…</span></div>
-        </div>
-        <div class="card wide">
-          <div class="card-head" id="br-head">Pick a server</div>
-          <div class="card-body">
-            <div class="dm-log" id="br-log"></div>
-            <div class="br-replying hidden" id="br-replying">replying to <b id="br-replying-to"></b> <button type="button" class="ghost mini" id="br-cancel-reply">×</button></div>
-            <form class="dm-compose hidden" id="br-compose" autocomplete="off">
-              <textarea id="br-text" placeholder="write as her (enter sends, shift+enter for a new line)" rows="2"></textarea>
-              <button>Send as her</button>
-            </form>
+        <div class="row">
+          <div class="card wide">
+            <div class="card-head">When people talk <span class="muted">last 30 days, her time zone</span>
+              <select id="h-who" class="head-btn"><option value="">everyone else</option><option value="her">her</option></select></div>
+            <div class="card-body"><div class="heatmap" id="heatmap"></div></div>
+          </div>
+          <div class="card narrow">
+            <div class="card-head">Messages per day</div>
+            <div class="card-body"><canvas id="daily" height="200"></canvas><div class="legend"><span class="key messages"></span> theirs <span class="key replies"></span> hers</div></div>
           </div>
         </div>
-      </div>
+      </section>
     </section>
 
-    <section class="page" id="page-dms">
-      <h1>DMs</h1>
-      <div class="row">
-        <div class="card narrow mem-side">
-          <div class="card-head toolbar"><input id="dm-q" placeholder="find a dm"></div>
-          <div class="card-body mem-list" id="dm-list"></div>
-          <form class="card-body pin-form" id="dm-new" autocomplete="off"><input id="dm-new-id" placeholder="message a user id" style="flex:1;width:auto"><button>open</button></form>
-        </div>
-        <div class="card wide">
-          <div class="card-head" id="dm-head">Pick a dm</div>
-          <div class="card-body">
-            <div class="dm-log" id="dm-log"><span class="muted">Her dms, as they are on discord. You can read them and write as her: what you send goes out right away, from her account.</span></div>
-            <form class="dm-compose hidden" id="dm-compose">
-              <textarea id="dm-text" placeholder="write as her (enter sends, shift+enter for a new line)" rows="2"></textarea>
-              <button>Send as her</button>
-            </form>
+    <section class="group" id="group-system">
+      <h1>System</h1>
+      <div class="tabs page-tabs" data-tabs="system"></div>
+      <section class="page" id="page-health">
+        <div class="row">
+          <div class="card wide">
+            <div class="card-head">What she needs to run <button class="ghost head-btn" id="health-refresh">check again</button></div>
+            <div class="card-body table-wrap">
+              <table class="grid" id="services"><thead><tr><th>Service</th><th>State</th><th>Answered in</th><th>Where</th></tr></thead><tbody></tbody></table>
+              <div class="small-text muted" id="last-save"></div>
+            </div>
+          </div>
+          <div class="card narrow">
+            <div class="card-head">Keep her safe</div>
+            <div class="card-body actions">
+              <button id="save-now">Save everything now</button>
+              <button id="backup-now" class="warn">Make a backup</button>
+              <div class="small-text muted">A backup is a zip of her memory, chat history, feelings and the rest in data/backups/ (the newest 5 are kept). Training data isn't included.</div>
+              <div id="backups"></div>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-friends">
-      <h1>Friends &amp; blocked</h1>
-      <div class="card">
-        <div class="card-head toolbar">
-          <div class="tabs" id="f-tabs"></div>
-          <input id="f-q" placeholder="search" style="max-width:240px">
+        <div class="row">
+          <div class="card narrow">
+            <div class="card-head">Her data files</div>
+            <div class="card-body"><canvas id="files-chart" height="240"></canvas><div class="small-text" id="files-list"></div></div>
+          </div>
+          <div class="card wide">
+            <div class="card-head">Recent warnings and errors</div>
+            <div class="card-body"><div class="log small" id="problems"></div></div>
+          </div>
         </div>
-        <div class="card-body"><div class="friend-grid" id="friends"></div></div>
-      </div>
-    </section>
-
-    <section class="page" id="page-health">
-      <h1>Health &amp; backups</h1>
-      <div class="row">
-        <div class="card wide">
-          <div class="card-head">What she needs to run <button class="ghost head-btn" id="health-refresh">check again</button></div>
+      </section>
+      <section class="page" id="page-stats">
+        <div class="card">
+          <div class="card-head">GPU time by job <button class="ghost head-btn" id="stats-refresh">refresh</button></div>
           <div class="card-body table-wrap">
-            <table class="grid" id="services"><thead><tr><th>Service</th><th>State</th><th>Answered in</th><th>Where</th></tr></thead><tbody></tbody></table>
-            <div class="small-text muted" id="last-save"></div>
+            <table class="grid" id="jobs">
+              <thead><tr><th data-sort="job">Job</th><th data-sort="calls">Calls</th><th data-sort="wait">Waited (avg)</th><th data-sort="max_wait">Waited (max)</th><th data-sort="run">Ran (avg)</th><th data-sort="total">Total</th><th data-sort="tokens_in">Tokens in / out</th><th data-sort="dropped">Stopped for replies</th></tr></thead>
+              <tbody></tbody>
+            </table>
           </div>
         </div>
-        <div class="card narrow">
-          <div class="card-head">Keep her safe</div>
-          <div class="card-body actions">
-            <button id="save-now">Save everything now</button>
-            <button id="backup-now" class="warn">Make a backup</button>
-            <div class="small-text muted">A backup is a zip of her memory, chat history, feelings and the rest in data/backups/ (the newest 5 are kept). Training data isn't included.</div>
-            <div id="backups"></div>
+        <div class="card">
+          <div class="card-head">Everything !stats says</div>
+          <div class="card-body"><div class="md" id="stats-lines"></div></div>
+        </div>
+      </section>
+    </section>
+
+    <section class="group" id="group-settings">
+      <section class="page" id="page-settings">
+        <h1>Settings</h1>
+        <div class="notice hidden" id="settings-notice">
+          <span>Something you changed only takes effect after a reload: <b id="settings-pending"></b></span>
+          <button data-cmd="reload" class="warn" data-confirm="Reload her now?">Reload now</button>
+        </div>
+        <div class="row">
+          <div class="card narrow set-side">
+            <div class="card-head">Sections <span class="muted" id="set-total"></span></div>
+            <div class="card-body set-nav" id="set-nav"></div>
+            <div class="card-body set-foot small-text muted">
+              Saved to <code id="settings-file"></code> as you change things, comments kept. Tokens and api keys stay in
+              keys.yaml and aren't shown here.
+            </div>
+          </div>
+          <div class="card wide set-main">
+            <div class="card-head toolbar set-tools">
+              <input id="settings-q" placeholder="search settings and what they do">
+              <div class="tabs set-filters" id="set-filters">
+                <button type="button" class="tab on" data-filter="all">all</button>
+                <button type="button" class="tab" data-filter="changed" title="different from the default">changed</button>
+                <button type="button" class="tab" data-filter="reload" title="only take effect after a reload">need a reload</button>
+              </div>
+              <button type="button" class="ghost mini" id="set-open">expand all</button>
+              <button type="button" class="ghost mini" id="set-close">collapse all</button>
+              <span class="muted" id="set-count"></span>
+            </div>
+            <div class="card-body" id="settings"><span class="muted">loading…</span></div>
           </div>
         </div>
-      </div>
-      <div class="row">
-        <div class="card narrow">
-          <div class="card-head">Her data files</div>
-          <div class="card-body"><canvas id="files-chart" height="240"></canvas><div class="small-text" id="files-list"></div></div>
+        <div class="card">
+          <div class="card-head">Dashboard PIN <span class="muted">changing it logs out every other browser</span></div>
+          <div class="card-body">
+            <form class="pin-form" id="pin-form" autocomplete="off">
+              <input id="pin-current" type="password" placeholder="current PIN">
+              <input id="pin-new" type="password" placeholder="new PIN (6+ characters)">
+              <input id="pin-again" type="password" placeholder="new PIN again">
+              <button>Change PIN</button>
+              <span class="error" id="pin-error"></span>
+            </form>
+          </div>
         </div>
-        <div class="card wide">
-          <div class="card-head">Recent warnings and errors</div>
-          <div class="card-body"><div class="log small" id="problems"></div></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-stats">
-      <h1>Stats</h1>
-      <div class="card">
-        <div class="card-head">GPU time by job <button class="ghost head-btn" id="stats-refresh">refresh</button></div>
-        <div class="card-body table-wrap">
-          <table class="grid" id="jobs">
-            <thead><tr><th data-sort="job">Job</th><th data-sort="calls">Calls</th><th data-sort="wait">Waited (avg)</th><th data-sort="max_wait">Waited (max)</th><th data-sort="run">Ran (avg)</th><th data-sort="total">Total</th><th data-sort="tokens_in">Tokens in / out</th><th data-sort="dropped">Stopped for replies</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-head">Everything !stats says</div>
-        <div class="card-body"><div class="md" id="stats-lines"></div></div>
-      </div>
-    </section>
-
-    <section class="page" id="page-settings">
-      <h1>Settings</h1>
-      <div class="notice hidden" id="settings-notice">
-        Saved to <code id="settings-file"></code>. Most settings take effect right away, some only after a reload.
-        <button data-cmd="reload" class="warn" data-confirm="Reload her now?">Reload now</button>
-      </div>
-      <div class="card">
-        <div class="card-head">Dashboard PIN <span class="muted">changing it logs out every other browser</span></div>
-        <div class="card-body">
-          <form class="pin-form" id="pin-form" autocomplete="off">
-            <input id="pin-current" type="password" placeholder="current PIN">
-            <input id="pin-new" type="password" placeholder="new PIN (6+ characters)">
-            <input id="pin-again" type="password" placeholder="new PIN again">
-            <button>Change PIN</button>
-            <span class="error" id="pin-error"></span>
-          </form>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-head toolbar"><input id="settings-q" placeholder="search settings and what they do"><span class="muted">secrets (tokens, api keys) stay in keys.yaml and aren't shown here</span></div>
-        <div class="card-body" id="settings"></div>
-      </div>
+      </section>
     </section>
   </main>
 
@@ -497,12 +468,21 @@
       <div class="card-body" id="modal-body"></div>
     </div>
   </div>
+  <div class="jumper hidden" id="jumper">
+    <div class="jumper-box">
+      <input id="jump-q" autocomplete="off" placeholder="jump to a page, server, channel, dm or person · start with &gt; to run a command">
+      <div class="jump-list" id="jump-list"></div>
+      <div class="jump-foot muted">↑↓ to move · enter to open · esc to close</div>
+    </div>
+  </div>
   <div class="toast hidden" id="toast"></div>
   <script src="/static/app.js"></script>
   <script src="/static/ops.js"></script>
-  <script src="/static/browse.js"></script>
   <script src="/static/gate.js"></script>
+  <script src="/static/discord.js"></script>
   <script src="/static/maps.js"></script>
+  <script src="/static/settings.js"></script>
   <script src="/static/pages.js"></script>
+  <script src="/static/jump.js"></script>
 </body>
 </html>

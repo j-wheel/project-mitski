@@ -26,6 +26,7 @@ from mitski.memory.heuristics import (
     HER_NICK,
     MY_NAME,
     NON_ANSWER,
+    NOT_MY_NAME,
     PET_NAMES,
     clean_fact,
     clean_name,
@@ -197,9 +198,29 @@ class PeopleStore:
         self.own["facts"] = kept
         return changed
 
+    def frozen(self, user_or_d):
+        if isinstance(user_or_d, dict):
+            return bool(user_or_d.get("frozen"))
+        uid = getattr(user_or_d, "id", user_or_d)
+        d = self.people.get(str(uid)) if uid is not None else None
+        return bool(d and d.get("frozen"))
+
+    def freeze(self, uid, on=True):
+        d = self.people.get(str(uid))
+        if d is None:
+            return None
+        if on:
+            d["frozen"] = time.time()
+            d["since_notes"], d["heard"] = 0, 0
+        else:
+            d.pop("frozen", None)
+        self.dirty = True
+        log.info("%s: her memory of them is %s", d.get("name"), "frozen" if on else "no longer frozen")
+        return d
+
     def saw_profile(self, user, info):
         d = self.get(user.id)
-        if not d:
+        if not d or self.frozen(d):
             return
         seen = {k: v for k, v in (info or {}).items() if k not in ("status", "activity")}
         if seen != {k: v for k, v in (d.get("discord_profile") or {}).items() if k != "t"}:
@@ -299,6 +320,8 @@ class PeopleStore:
             now = time.time()
             d = self._migrate({"name": self.name_of(user), "first_seen": now, "last_seen": now, "session_start": now})
             self.people[str(user.id)] = d
+        if self.frozen(d):
+            return
         changes = []
         self._set_slot(d, "age", str(age), "said", changes, quote=why)
         if changes:
@@ -333,6 +356,75 @@ class PeopleStore:
         out.discard("")
         return out
 
+    def uid_of(self, d):
+        return next((k for k, v in self.people.items() if v is d), None)
+
+    @staticmethod
+    def _names_in(d):
+        names = {str(d.get("name", "")), str(d.get("username", ""))}
+        for key in ("her_nick", "real_name"):
+            names.add(str(d.get("slots", {}).get(key, {}).get("v", "")))
+        out = set()
+        for n in names:
+            n = n.strip().lower()
+            if n:
+                out |= {n, n.split(" ")[0]} if len(n.split(" ")[0]) >= 3 else {n}
+        return out
+
+    def names_of_people(self, skip=None):
+        out = set()
+        for uid, d in self.people.items():
+            if uid != (str(skip) if skip is not None else None):
+                out |= self._names_in(d)
+        return out
+
+    def her_own_names(self):
+        messages = getattr(self.app, "messages", None)
+        names = {n.lower() for n in (messages.own_names() if messages is not None else ())}
+        names.add(str(self.her_name() or "").lower())
+        return {n for n in names if n}
+
+    def name_clash(self, name, uid=None, guild=None):
+        n = str(name or "").strip().lower()
+        if not n:
+            return ""
+        first = n.split(" ")[0]
+        if n in self.her_own_names() or first in self.her_own_names():
+            return "that's her own name"
+        for other, d in self.people.items():
+            if other == (str(uid) if uid is not None else None):
+                continue
+            if n in self._names_in(d):
+                return f"that's {d.get('name') or 'someone else'}'s name"
+        her = getattr(getattr(self.app, "user", None), "id", None)
+        for m in getattr(guild, "members", None) or []:
+            if m.id in (uid, her):
+                continue
+            names = {str(getattr(m, a, "") or "").lower() for a in ("name", "display_name", "global_name", "nick")}
+            if n in names - {""}:
+                return f"that's {getattr(m, 'display_name', None) or m.name}'s name there"
+        return ""
+
+    def check_names(self):
+        fixed = []
+        for uid, d in self.people.items():
+            if self.frozen(d):
+                continue
+            nick = d.get("slots", {}).get("her_nick", {}).get("v")
+            clash = self.name_clash(nick, uid) if nick else ""
+            if clash:
+                del d["slots"]["her_nick"]
+                fixed.append(f"{d.get('name')}: dropped the nickname {nick} ({clash})")
+            calls = str(d.get("calls_her", {}).get("v") or "")
+            if calls and calls.lower() not in self.her_own_names() and calls.lower() in self.names_of_people(uid):
+                d.pop("calls_her")
+                fixed.append(f"{d.get('name')}: dropped {calls} as what they call her (it's someone else's name)")
+        if fixed:
+            self.dirty = True
+            for line in fixed:
+                log.info("memory names: %s", line)
+        return fixed
+
     def _names_of(self, d):
         return [n for n in (d.get("name"), self.call_name(d), d.get("slots", {}).get("real_name", {}).get("v")) if n]
 
@@ -355,15 +447,17 @@ class PeopleStore:
         d["gap_days"] = int((now - d["last_seen"]) // DAY) if now - d["last_seen"] > 3 * DAY else 0
         d["last_seen"] = now
         d["talks"] += 1
+        self.dirty = True
+        if self.frozen(d):
+            return
         d["since_notes"] += 1
         self._fast(d, text)
-        self.dirty = True
 
     def overheard(self, user, text, channel):
         if not (self.enabled and self.overhear) or self._is_her(user) or getattr(user, "bot", False):
             return
         d = self.get(user.id)
-        if not d:
+        if not d or self.frozen(d):
             return
         d["heard"] = d.get("heard", 0) + 1
         self.last_user[user.id] = user
@@ -387,6 +481,13 @@ class PeopleStore:
             if bad and "her_nick" in d["slots"] and d["slots"]["her_nick"]["v"].lower() in bad:
                 changes.append(f"- her_nick: {d['slots']['her_nick']['v']} (they don't like it)")
                 del d["slots"]["her_nick"]
+        m = NOT_MY_NAME.search(text)
+        nick = d["slots"].get("her_nick", {}).get("v", "")
+        if m and nick:
+            named = clean_name(next((g for g in m.groups() if g), "")) or ""
+            if not named or named.lower() == nick.lower() or named.split(" ")[0].lower() == nick.lower():
+                changes.append(f"- her_nick: {nick} (they say it's not their name)")
+                del d["slots"]["her_nick"]
         m = MY_NAME.search(text)
         name = clean_name(m.group(1)) if m else None
         if name and " " not in name:
@@ -394,16 +495,20 @@ class PeopleStore:
         if changes:
             self._report(d["name"], changes, " " + wording("memory.slot_heard_directly"))
 
-    def her_said(self, user, lines):
+    def her_said(self, user, lines, guild=None):
         if not self.enabled or user is None or self._is_her(user):
             return
         d = self.get(user.id)
-        if not d:
+        if not d or self.frozen(d):
             return
         text = "\n".join(lines)
         for pattern in HER_NICK:
             m = pattern.search(text)
             nick = clean_name(m.group(1)) if m else None
+            clash = self.name_clash(nick, user.id, guild) if nick else ""
+            if clash:
+                log.info("%s: not calling them %s, %s", d.get("name"), nick, clash)
+                return
             if nick and nick.lower() not in (str(d.get("name", "")).lower(), str(d.get("username", "")).lower()):
                 changes = []
                 self._set_slot(d, "her_nick", nick, "named", changes)
@@ -692,6 +797,8 @@ class PeopleStore:
             lines.append(f"`rel` {d['rel']} (by hand)")
         if d.get("pinned"):
             lines.append(f"`pinned` {d['pinned']} (by hand)")
+        if self.frozen(d):
+            lines.append(f"`frozen` since {said_ago(d['frozen'], now)}: she only remembers what's here, nothing new")
         if d.get("portrait"):
             lines.append(f"`portrait` {d['portrait']}")
         if d.get("talk_style"):

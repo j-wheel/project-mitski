@@ -16,6 +16,7 @@ from mitski.memory.heuristics import (
     HER_NICK,
     NON_ANSWER,
     PET_NAMES,
+    SPEAKS_OF_SELF,
     clean_fact,
     clean_name,
     find_evidence,
@@ -77,7 +78,7 @@ class NotesMixin:
         if getattr(self.app, "stopping", False) or (maintenance is not None and maintenance.paused and not force):
             return
         d = self.get(user.id)
-        if not d:
+        if not d or self.frozen(d):
             return
         self.last_channel[user.id] = channel
         self.last_user[user.id] = user
@@ -243,7 +244,7 @@ class NotesMixin:
         her = self.her_name()
         try:
             d = self.get(user.id)
-            if d is None or channel is None:
+            if d is None or channel is None or self.frozen(d):
                 return
             msgs = await self.chat_of(user, channel)
             upto = d.get("notes_upto", 0)
@@ -296,7 +297,19 @@ class NotesMixin:
                 changes = []
                 log.info("%s: the notes model wrote nothing usable: %r", name, cut(re.sub(chr(10), " ", out), 200))
             else:
-                changes = self.apply_json(d, data, self._names_of(d), her, evidence, where, took_part)
+                changes = self.apply_json(
+                    d,
+                    data,
+                    self._names_of(d),
+                    her,
+                    evidence,
+                    where,
+                    took_part,
+                    uid=user.id,
+                    guild=getattr(channel, "guild", None),
+                    hers_to=self._hers_to(user, earlier + new, me, channel),
+                    theirs_to_her="\n".join(t for kind, t in to_her if kind == "them"),
+                )
                 feelings = getattr(self.app, "feelings", None)
                 if feelings is not None:
                     changes += feelings.appraise(user, d, data.get("feelings"), to_her)
@@ -335,13 +348,45 @@ class NotesMixin:
         finally:
             self.running.discard(user.id)
 
-    def apply_json(self, d, data, names, her, lines, where="", took_part=True):
+    def _hers_to(self, user, msgs, me, channel):
+        private = getattr(channel, "guild", None) is None
+        addressed = self.app.state.addressed
+        return "\n".join(
+            self.text_of(m) for m in msgs if m.author.id == me and (private or addressed.get(m.id) == user.id)
+        )
+
+    def apply_json(
+        self,
+        d,
+        data,
+        names,
+        her,
+        lines,
+        where="",
+        took_part=True,
+        uid=None,
+        guild=None,
+        hers_to=None,
+        theirs_to_her=None,
+    ):
         changes, dropped = [], []
         theirs = "\n".join(t for w, t in lines if w == "them")
         hers = "\n".join(t for w, t in lines if w == "her")
+        hers_to = hers if hers_to is None else hers_to
+        theirs_to_her = theirs if theirs_to_her is None else theirs_to_her
+        uid = uid if uid is not None else self.uid_of(d)
+        own = [n.lower() for n in names if n]
+
+        def about_someone_else(quote):
+            q = str(quote or "")
+            if not SPEAKS_OF_SELF.search(q):
+                return False
+            return not any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", q, re.I) for n in own)
 
         def source(quote, allow=("them", "other")):
             who = find_evidence(quote, lines) if quote else None
+            if who == "other" and about_someone_else(quote):
+                return None
             return {"them": "said", "other": "heard", "her": "her"}.get(who) if who in allow else None
 
         profile = data.get("profile") if isinstance(data.get("profile"), dict) else {}
@@ -423,22 +468,27 @@ class NotesMixin:
             why = w.get("why") if isinstance(w, dict) else None
             self._forget_fact(d, fid, changes, "F", f"they said: {cut(clean_fact(quote), 60)}", past=why == "outdated")
         nick = clean_name(data.get("her_nickname_for_them"))
+        named = [p.search(hers_to) for p in HER_NICK]
+        named = {clean_name(m.group(1)).lower() for m in named if m and clean_name(m.group(1))}
         if (
             nick
             and nick.lower() not in {n.lower() for n in names[:1]}
             and nick.lower() not in PET_NAMES
             and nick.lower() != (her or "").lower()
-            and (
-                any(p.search(hers) for p in HER_NICK)
-                or len(re.findall(r"(?<!\w)" + re.escape(nick) + r"(?!\w)", hers, re.I)) >= 2
-            )
+            and (nick.lower() in named or len(re.findall(r"(?<!\w)" + re.escape(nick) + r"(?!\w)", hers_to, re.I)) >= 2)
         ):
-            self._set_slot(d, "her_nick", nick, "her", changes)
+            clash = self.name_clash(nick, uid, guild)
+            if clash:
+                changes.append(f"✗ not calling them {nick}: {clash}")
+            else:
+                self._set_slot(d, "her_nick", nick, "her", changes)
         calls = clean_name(data.get("their_name_for_her"))
+        clash = self.name_clash(calls, uid, guild) if calls else ""
         if (
             calls
             and calls.lower() != (her or "").lower()
-            and re.search(r"(?<!\w)" + re.escape(calls) + r"(?!\w)", theirs, re.I)
+            and re.search(r"(?<!\w)" + re.escape(calls) + r"(?!\w)", theirs_to_her, re.I)
+            and (not clash or clash == "that's her own name")
         ):
             old = d.get("calls_her", {}).get("v")
             if (old or "").lower() != calls.lower():
@@ -517,7 +567,7 @@ class NotesMixin:
 
     async def reflect_now(self, uid):
         d = self.get(uid)
-        if not d or int(uid) in self.running or not self._should_reflect(d):
+        if not d or self.frozen(d) or int(uid) in self.running or not self._should_reflect(d):
             return
         self.running.add(int(uid))
         name = d.get("name") or str(uid)

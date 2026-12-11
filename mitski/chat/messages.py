@@ -36,6 +36,12 @@ def clean(text):
     return text.strip()
 
 
+def short_name_of(text):
+    name = re.sub(r"\s*[\[\(\{].*?[\]\)\}]", "", str(text or "")).strip()
+    core = re.sub(r"^[\W_]+|[\W_]+$", "", name)
+    return core or name
+
+
 def short_name(user):
     name = getattr(user, "display_name", None) or getattr(user, "name", "") or "someone"
     name = re.sub(r"\s*[\[\(\{].*?[\]\)\}]", "", name).strip()
@@ -100,7 +106,11 @@ class MessageView(Component):
         return self.memory.call_name(user) or short_name(user)
 
     def own_names(self):
-        return {short_name(self.me), self.me.name} if self.me else set()
+        if not self.me:
+            return set()
+        nicks = getattr(self.app, "nicknames", None)
+        server = {n for nick in (nicks.all_current() if nicks is not None else ()) for n in (nick, short_name_of(nick))}
+        return {short_name(self.me), self.me.name} | {n for n in server if n}
 
     def member(self, user, guild):
         if user is None:

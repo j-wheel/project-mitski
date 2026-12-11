@@ -18,6 +18,17 @@ UNQUIET = re.compile(
 
 class Away:
     def __init__(self, cfg, exclude=None, instant=None):
+        self.cfg = cfg
+        self.apply_settings()
+        self.exclude = exclude if exclude is not None else set()
+        self.instant = instant if instant is not None else set()
+        self.file = JsonFile(cfg.paths.data_file("away.json"), {"quiet": {}, "sleep": {}, "naps": {}})
+        self.data = {"quiet": {}, "sleep": {}, "naps": {}}
+        self.woke = {}
+        self.released = {}
+
+    def apply_settings(self):
+        cfg = self.cfg
         self.sleep_on = cfg.SLEEP_MODE
         self.chance = cfg.SLEEP_CHANCE
         hours = cfg.SLEEP_HOURS or [1.5, 4]
@@ -26,12 +37,6 @@ class Away:
         self.night_boost = cfg.SLEEP_NIGHT_BOOST
         self.bye_chance = cfg.SLEEP_BYE_CHANCE
         self.tick = cfg.SLEEP_CHECK_SEC
-        self.exclude = exclude if exclude is not None else set()
-        self.instant = instant if instant is not None else set()
-        self.file = JsonFile(cfg.paths.data_file("away.json"), {"quiet": {}, "sleep": {}, "naps": {}})
-        self.data = {"quiet": {}, "sleep": {}, "naps": {}}
-        self.woke = {}
-        self.released = {}
 
     def load(self, legacy_quiet_until=0):
         saved = self.file.load()

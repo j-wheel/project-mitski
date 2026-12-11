@@ -297,6 +297,7 @@ class Ops(Component):
                     "users": [_user(r) for r in recipients],
                     "mode": self.app.policy.mode(ch),
                     "media": self.app.media_filter.chosen(ch.id),
+                    "pace": self.app.pace.own(ch.id),
                     "last": getattr(ch, "last_message_id", None) or 0,
                 }
             )
@@ -379,11 +380,30 @@ class Ops(Component):
                     "id": str(g.id),
                     "name": g.name,
                     "icon": str(getattr(getattr(g, "icon", None), "url", "") or ""),
-                    "mode": self.app.policy.mode_in(g),
                     "channels": channels,
+                    **self.server_settings(g),
                 }
             )
         return out
+
+    def server_settings(self, g):
+        cfg, app = self.cfg, self.app
+        return {
+            "members": getattr(g, "member_count", None) or len(getattr(g, "members", []) or []),
+            "mode": app.policy.mode_in(g),
+            "media": app.media_filter.chosen(g.id),
+            "voice_excluded": g.id in cfg.voice_exclude,
+            "sleep_excluded": g.id in cfg.sleep_exclude,
+            "no_delay": g.id in cfg.no_delay,
+            "away": app.away.state(g.id) or "",
+            "pace": app.pace.own(g.id),
+            "nick": app.nicknames.current(g),
+            "her_channels": sum(1 for c in getattr(g, "channels", []) if c.id in cfg.channels),
+        }
+
+    def pace_limits(self):
+        low, high = self.app.pace.bounds
+        return {"default": self.app.pace.default, "low": low, "high": high}
 
     def _browse_channel(self, ch, me):
         perms = ch.permissions_for(me) if me is not None else None
@@ -402,6 +422,8 @@ class Ops(Component):
             "can_read": bool(read) and not forum,
             "can_send": bool(write) and not forum,
             "hers": ch.id in self.cfg.channels,
+            "muted": ch.id in self.cfg.muted or getattr(ch, "parent_id", None) in self.cfg.muted,
+            "pace": self.app.pace.own(ch.id),
             "nsfw": bool(getattr(ch, "is_nsfw", lambda: False)()),
             "topic": cut(getattr(ch, "topic", None) or "", 200),
         }

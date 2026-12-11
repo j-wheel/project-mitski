@@ -28,6 +28,7 @@ routine (saved to `ROUTINE` in the config).
 
 Servers in `SLEEP_EXCLUDE` (`!sleepexclude`) don't follow her routine's sleep: while she's asleep everywhere else,
 she's still up and chatting there. Only sleep is overridden, so a lecture or work still keeps her busy there too.
-Servers in `DELAY_EXCLUDE` (`!nodelay`) go further and ignore her routine completely: she's never busy, gaming or
+A reply pace (`!pace`) changes when she checks: a negative one has her look up to that many minutes sooner, and a
+positive one adds that much time on top. Servers in `DELAY_EXCLUDE` (`!nodelay`) go further and ignore her routine completely: she's never busy, gaming or
 asleep there, and never naps there by herself.
 Her discord status is the same everywhere, so with `ROUTINE_PRESENCE` on it still shows invisible while she sleeps.

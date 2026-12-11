@@ -4,6 +4,7 @@ from mitski.core.texts import say, wording
 from mitski.llm.prompt_format import scrub, strip_thinking
 
 RULES = wording("media.image_rules")
+OPEN_RULES = wording("media.image_rules_open")
 CHATTY = re.compile(
     r"\bvibes?\b|\b(?:cute|adorable|wholesome|lovely|cheerful|beautiful|nice|fun|happy|sweet)\s*,?\s*"
     r"(?:\w+\s+)?(?:picture|photo|image|shot|pic|moment|selfie)\b|^(?:it'?s|what) (?:just )?an? "
@@ -64,7 +65,7 @@ def tidy_detail(text):
     return shorten(re.sub(r"\s+", " ", plain(text)).strip().translate(QUOTES), DETAIL_MAX)
 
 
-def caption_prompt(item, n_frames, said, sticker_desc=""):
+def caption_prompt(item, n_frames, said, sticker_desc="", rules=RULES):
     context = (" " + say("media.sent_with", message=said[:200])) if said else ""
     if item.kind == "sticker":
         return (
@@ -73,20 +74,20 @@ def caption_prompt(item, n_frames, said, sticker_desc=""):
             + "."
             + ((" " + say("media.sticker_frames", n_frames=n_frames)) if n_frames > 1 else "")
             + (" " + wording("media.sticker_describe") + " ")
-            + RULES
+            + rules
         )
     if item.kind == "gif":
         frames = say("media.gif_frames", n_frames=n_frames) if n_frames > 1 else wording("media.gif")
         hint = (" " + say("media.gif_link", hint=item.hint)) if item.hint else ""
-        return frames + hint + context + (" " + wording("media.gif_describe") + " ") + RULES
+        return frames + hint + context + (" " + wording("media.gif_describe") + " ") + rules
     if item.kind == "video":
-        return (say("media.video", n_frames=n_frames, context=context) + " ") + RULES
-    return wording("media.image") + context + (" " + wording("media.image_describe") + " ") + RULES
+        return (say("media.video", n_frames=n_frames, context=context) + " ") + rules
+    return wording("media.image") + context + (" " + wording("media.image_describe") + " ") + rules
 
 
-def detail_prompt(item, question):
+def detail_prompt(item, question, rules=RULES):
     kind = DETAIL_KINDS.get(item.kind, item.kind)
-    return (say("media.look_closer", kind=kind, question=question[:300]) + " ") + RULES
+    return (say("media.look_closer", kind=kind, question=question[:300]) + " ") + rules
 
 
 def said_with(message):

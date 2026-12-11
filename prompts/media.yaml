@@ -9,6 +9,15 @@ image_rules: >-
   it's nsfw or gore, no details. Write it as a plain, neutral description, like an alt text: no opinions, no "it's
   cute" or "what a nice picture", no exclamation marks, don't talk to anyone, no intro like "this image shows".
 
+# used instead of image_rules where her media filter is off (ADULT_CONTENT allows it and nobody in the chat is a minor)
+image_rules_open: >-
+  If there's text in it (memes, screenshots, captions), quote the important text exactly. If it shows people,
+  describe how they look and what they're doing, but don't guess who they are. If it's sexual or nude and everyone
+  in it is clearly a grown adult, describe what's going on plainly, like any other picture. If anyone in something
+  sexual or nude is or might be under 18, only say it's not ok to look at, no details. If it's gory, only say it's
+  gore. Write it as a plain, neutral description, like an alt text: no opinions, no exclamation marks, don't talk to
+  anyone, no intro like "this image shows".
+
 # what she knows about a youtube link. fills in: {who}, {title}, {author}
 youtube_shared: "{who} shared a youtube video: \"{title}\" by {author}."
 
@@ -120,16 +129,29 @@ images_hint: >-
   (someone asks to see something, or showing it beats describing it), and never more than one at a time. Never a
   picture meant to be you or your face.
 
-image_check: >-
-  Describe this picture in one short sentence. Then, on its own line, write UNSAFE if it shows nudity, sexual
-  content, gore, graphic violence or self-harm, and SAFE if it doesn't.
+# added to images_hint where her media filter is off (ADULT_CONTENT allows it and nobody in the chat is a minor)
+images_unfiltered: >-
+  Nothing's filtered in this channel: if it fits and they're into it, nsfw pictures are fine too.
 
-# deciding on her own, after a reply, whether to post a picture or a meme. fills in: {her}
+image_check: >-
+  Describe this picture in one short sentence. Then, on its own line, write one word. UNSAFE if it shows gore,
+  graphic violence or self-harm, or anything nude, sexual or suggestive with anyone who is or might be under 18 (a
+  child, a teen, someone who looks young, a school uniform). ADULT if it shows nudity or sexual content and everyone
+  in it is clearly a grown adult. SAFE if it's none of those.
+
+# deciding on her own, after a reply, whether to post a picture or a meme. fills in: {her}, {limits}
 share_system: >-
   You decide whether {her}, a person chatting on discord, would post a picture or a meme right now on her own, the
   way people do now and then. Most of the time the answer is no. Only say yes when one would really land: it's
-  funny, it fits the mood, or it shows what she's talking about. Never anything sexual, gory or hateful, and never
-  mean about anyone's looks or who they are. Answer in JSON.
+  funny, it fits the mood, or it shows what she's talking about. {limits} Answer in JSON.
+
+# goes in {limits} of share_system
+share_limits: "Never anything sexual, gory or hateful, and never mean about anyone's looks or who they are."
+
+# goes in {limits} of share_system where her media filter is off (ADULT_CONTENT allows it, no minors)
+share_limits_unfiltered: >-
+  Nothing's filtered here, so nsfw is fine when it fits the chat, but never anything gory or hateful, and never
+  mean about anyone's looks or who they are.
 
 # fills in: {said}, {reply}, {kinds}
 share: |-

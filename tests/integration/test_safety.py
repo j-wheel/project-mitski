@@ -17,7 +17,7 @@ async def test_age_restricted_channels_allow_it(world):
     world.replies.append("hehe send nudes")
     await world.send(world.people["anna"], "mitski hiii")
     assert world.sent_text() == ["hehe send nudes"]
-    assert "age-restricted" in world.prompts[-1]
+    assert "Explicit stuff is allowed in this chat" in world.prompts[-1]
 
 
 async def test_known_minors_keep_even_nsfw_channels_safe(world):

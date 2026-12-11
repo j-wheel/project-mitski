@@ -218,6 +218,19 @@ SECTIONS = (
                 "rereads it every few hours (data/self_profile.json)",
             ),
             Option(
+                "SERVER_NICKS",
+                True,
+                "she sets her own nickname in servers (her server profile only, never her account name): now and then "
+                "by herself, and sometimes when someone asks her to (!nick, !nicks)",
+            ),
+            Option("SERVER_NICK_DAYS", [10, 30], "how many days between her thinking up a new nickname in a server"),
+            Option(
+                "SERVER_NICK_ASK_CHANCE",
+                0.6,
+                "chance she changes it when someone asks her to (more if she likes them a lot, much less if she doesn't "
+                "like them, always for the owner). 0 = only by herself or with !nick",
+            ),
+            Option(
                 "AVATAR_AUTO",
                 False,
                 "she changes her profile picture by herself now and then, to fan art of AVATAR_CHARACTER_NAME",
@@ -889,6 +902,12 @@ SECTIONS = (
         "generation (qwen's recommended settings with thinking off)",
         (
             Option("TEMPERATURE", 0.7, ""),
+            Option(
+                "UNRESTRICTED_HEAT",
+                0.15,
+                "added to TEMPERATURE for her replies in unrestricted chats (!modeset), so she's wilder and less "
+                "predictable there. never with a minor around. 0 = same as everywhere",
+            ),
             Option("TOP_P", 0.8, ""),
             Option("TOP_K", 20, ""),
             Option("MIN_P", 0.0, ""),
@@ -1001,6 +1020,19 @@ SECTIONS = (
                 "no waiting for people to finish, no slowing down in busy chats, no being busy or asleep by her "
                 "routine. dms stay as they are",
             ),
+            Option(
+                "REPLY_PACE_MIN",
+                0.0,
+                "minutes she waits on top of her usual pace before she gets to a message, everywhere that has no "
+                "pace of its own (!pace, or the slider on a server, channel or dm in the web UI). below 0 she gets "
+                "there up to that much sooner: she checks her phone sooner when she's busy and answers quickly. "
+                "0 = her natural pace. DELAY_EXCLUDE servers ignore it",
+            ),
+            Option(
+                "REPLY_PACE_RANGE",
+                [-30, 120],
+                "the lowest and highest pace !pace and the web UI's slider allow, in minutes",
+            ),
         ),
     ),
     Section(
@@ -1012,8 +1044,8 @@ SECTIONS = (
                 "strict",
                 "how filtered her gifs and the pictures she posts are, unless a server or dm has its own (!mediafilter, "
                 'the web UI): "strict" = gifs up to pg and safe search strict, "moderate" = pg-13 and safe search '
-                'moderate, "off" = no filter, only in age-restricted channels where everyone is a known adult. '
-                "safe-mode chats are always strict, and off becomes moderate anywhere else",
+                'moderate, "off" = no filter, nsfw included, wherever ADULT_CONTENT allows explicit stuff and nobody '
+                "in the chat is a minor. safe-mode chats are always strict, and off becomes moderate anywhere else",
                 choices=("strict", "moderate", "off"),
             ),
             Option(
@@ -1061,7 +1093,9 @@ SECTIONS = (
                 "IMAGE_CHECK",
                 True,
                 "she looks at each picture with her vision model before posting it and skips any with nudity, sexual "
-                "content, gore or graphic violence. with this on and no vision model she posts no pictures",
+                "content, gore or graphic violence. where her media filter is off (nsfw allowed), adult nudity and "
+                "sexual content pass, and those pictures are always checked, even with this off. with this on and no "
+                "vision model she posts no pictures",
             ),
             Option("GIF_STYLE", "", 'added to every gif search, e.g. "anime". empty = nothing added'),
             Option(
@@ -1312,3 +1346,36 @@ SECRETS = (
 
 OPTIONS = {o.key: o for s in SECTIONS for o in s.options}
 SECRET_KEYS = tuple(o.key for o in SECRETS)
+NEEDS_RELOAD = frozenset(
+    k
+    for k in (
+        "LOG_LEVEL",
+        "PROFILES",
+        "DASHBOARD",
+        "DASHBOARD_HOST",
+        "DASHBOARD_PORT",
+        "TIMEZONE",
+        "METRICS_WINDOW",
+        "BACKGROUND_QUIET_SEC",
+        "LLM_URL",
+        "LLM_API",
+        "LLM_MODEL",
+        "LLM_CONTEXT",
+        "PROMPT_FORMAT",
+        "LORA_SCALE",
+        "NOTES_URL",
+        "NOTES_MODEL",
+        "VISION_URL",
+        "VISION_MODEL",
+        "MEMORY_EMBED_URL",
+        "MEMORY_EMBED_MODEL",
+        "MEMORY_EMBED_DIMS",
+        "MEMORY_EMBED_QUERY_PREFIX",
+        "RERANK_URL",
+        "RERANK_MODEL",
+        "VOICE_ASMR_FILE",
+        "VOICE_ASMR_VOLUME",
+    )
+    if k in OPTIONS
+)
+ID_LISTS = frozenset({"WORDLE_CHANNELS"})

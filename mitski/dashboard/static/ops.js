@@ -56,7 +56,7 @@ document.addEventListener("click", async e => {
   }
   $("#join-preview").innerHTML = `<div class="small-text">✓ joined <b>${esc(result.guild ? result.guild.name : "")}</b>${result.note ? ` · ${esc(result.note)}` : ""}</div>`;
   $("#join-url").value = "";
-  if (typeof loadServers === "function") loadServers();
+  loadServers();
   if (!result.guild) return;
   await runSteps(result.guild.id, result.guild.name, result);
   location.hash = `gate/${result.guild.id}`;
@@ -217,22 +217,6 @@ function finishSteps(W) {
   if (resolve) resolve();
 }
 
-$("#servers tbody").addEventListener("click", async e => {
-  const btn = e.target.closest("button[data-act]");
-  if (!btn) return;
-  const row = btn.closest("tr"), gid = row.dataset.id, name = row.querySelector("b").textContent;
-  if (btn.dataset.act === "setup") runSteps(gid, name);
-  if (btn.dataset.act === "leave") {
-    if (!confirm(`Leave ${name}? She'd need a new invite to come back.`)) return;
-    try {
-      const r = await api(`/api/servers/${gid}/leave`, {});
-      toast(`left ${r.left}${r.channels_dropped ? `, and took ${r.channels_dropped} of its channels off her list` : ""}`);
-    } catch (err) { toast(err.message); }
-    loadServers();
-  }
-});
-
-
 const shownCaptchas = new Set();
 
 function loadScript(src) {
@@ -290,118 +274,6 @@ setInterval(async () => {
 }, 5000);
 
 
-let dmList = [], dmChannel = null, dmMessages = [], dmTimer = null;
-
-async function loadDms() {
-  try { dmList = (await api("/api/dms")).dms; } catch { return; }
-  renderDmList();
-}
-
-function renderDmList() {
-  const q = $("#dm-q").value.trim().toLowerCase();
-  $("#dm-list").innerHTML = dmList.filter(d => !q || d.name.toLowerCase().includes(q))
-    .map(d => `<a class="mem-item${d.id === dmChannel ? " on" : ""}" href="#dms/${d.id}">${d.group ? "👥 " : ""}${esc(d.name)}</a>`).join("")
-    || '<span class="muted">no dms</span>';
-}
-$("#dm-q").addEventListener("input", renderDmList);
-
-function renderDms(scroll = true) {
-  const log = $("#dm-log");
-  let lastDay = "";
-  log.innerHTML = dmMessages.map(m => {
-    const d = new Date(m.t * 1000).toLocaleDateString();
-    const sep = d !== lastDay ? `<div class="dm-day">${d}</div>` : "";
-    lastDay = d;
-    const files = m.attachments.map(a => /\.(png|jpe?g|gif|webp)$/i.test(a.name)
-      ? `<a href="${esc(a.url)}" target="_blank" rel="noopener"><img class="dm-img" src="${esc(a.url)}" alt=""></a>`
-      : `<a href="${esc(a.url)}" target="_blank" rel="noopener">📎 ${esc(a.name)}</a>`).join("");
-    return `${sep}<div class="dm-msg${m.mine ? " mine" : ""}"><div class="dm-who">${esc(m.mine ? "her" : m.author.display)} <span class="muted">${new Date(m.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${m.edited ? " · edited" : ""}</span></div><div class="dm-text">${esc(m.text)}${m.stickers.length ? ` <span class="muted">[sticker: ${esc(m.stickers.join(", "))}]</span>` : ""}</div>${files}</div>`;
-  }).join("") || '<span class="muted">no messages yet</span>';
-  if (dmMessages.length >= 50) log.insertAdjacentHTML("afterbegin", '<button class="ghost mini" id="dm-older">load older</button>');
-  if (scroll) log.scrollTop = log.scrollHeight;
-}
-
-async function openDm(arg) {
-  clearTimeout(dmTimer);
-  if (!arg) { dmChannel = null; renderDmList(); return; }
-  $("#dm-log").innerHTML = '<span class="muted">loading…</span>';
-  try {
-    if (arg.startsWith("user/")) {
-      const r = await api(`/api/dms/user/${arg.slice(5)}`);
-      dmChannel = r.channel;
-      dmMessages = r.messages;
-      history.replaceState(null, "", `#dms/${dmChannel}`);
-    } else {
-      dmChannel = arg;
-      dmMessages = (await api(`/api/dms/${dmChannel}`)).messages;
-    }
-  } catch (err) { $("#dm-log").innerHTML = `<span class="error">${esc(err.message)}</span>`; return; }
-  const d = dmList.find(x => x.id === dmChannel);
-  const modes = ["safe", "normal", "unrestricted"].map(m => `<option${d && m === d.mode ? " selected" : ""}>${m}</option>`).join("");
-  const media = ["strict", "moderate", "off"].map(m => `<option${d && m === d.media ? " selected" : ""}>${m}</option>`).join("");
-  $("#dm-head").innerHTML = `<b>${esc(d ? d.name : "dm")}</b> <select id="dm-mode" title="how far she can go in this chat">${modes}</select> <select id="dm-media" title="how filtered her gifs and pictures are here (off only works in age-restricted server channels, so it's moderate in dms)">${media}</select>${d && !d.group && d.users[0] ? ` <a class="head-link" href="#memory/${d.users[0].id}">their memory →</a>` : ""}`;
-  $("#dm-mode").addEventListener("change", async e => {
-    try {
-      await api("/api/command", { text: `modeset ${e.target.value} ${dmChannel}` });
-      if (d) d.mode = e.target.value;
-    } catch (err) { alert(err.message); }
-  });
-  $("#dm-media").addEventListener("change", async e => {
-    try {
-      await api("/api/command", { text: `mediafilter ${e.target.value} ${dmChannel}` });
-      if (d) d.media = e.target.value;
-    } catch (err) { alert(err.message); }
-  });
-  $("#dm-compose").classList.remove("hidden");
-  renderDms();
-  renderDmList();
-  dmTimer = setTimeout(refreshDm, 10000);
-}
-
-async function refreshDm() {
-  if (current !== "dms" || !dmChannel) return;
-  try {
-    const fresh = (await api(`/api/dms/${dmChannel}`)).messages;
-    const newest = dmMessages.length ? dmMessages[dmMessages.length - 1].id : null;
-    if (fresh.length && fresh[fresh.length - 1].id !== newest) { dmMessages = fresh; renderDms(); }
-  } catch { }
-  dmTimer = setTimeout(refreshDm, 10000);
-}
-
-$("#dm-log").addEventListener("click", async e => {
-  if (e.target.id !== "dm-older" || !dmMessages.length) return;
-  try {
-    const older = (await api(`/api/dms/${dmChannel}?before=${dmMessages[0].id}`)).messages;
-    dmMessages = older.concat(dmMessages);
-    renderDms(false);
-  } catch (err) { toast(err.message); }
-});
-
-$("#dm-compose").addEventListener("submit", async e => {
-  e.preventDefault();
-  const text = $("#dm-text").value.trim();
-  if (!text || !dmChannel) return;
-  try {
-    await api("/api/dms/send", { channel: dmChannel, text });
-    $("#dm-text").value = "";
-    dmMessages = (await api(`/api/dms/${dmChannel}`)).messages;
-    renderDms();
-  } catch (err) { toast(`not sent: ${err.message}`); }
-});
-$("#dm-text").addEventListener("keydown", e => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#dm-compose").requestSubmit(); }
-});
-$("#dm-new").addEventListener("submit", e => {
-  e.preventDefault();
-  const id = $("#dm-new-id").value.trim();
-  if (/^\d{15,25}$/.test(id)) location.hash = `dms/user/${id}`;
-  else toast("that's not a discord user id");
-});
-$("#person-dm").addEventListener("click", () => { if (personId) location.hash = `dms/user/${personId}`; });
-
-pages.dms = async arg => { await loadDms(); openDm(arg); };
-
-
 let friends = [], friendTab = "friend";
 const FRIEND_TABS = [["incoming_request", "Requests"], ["friend", "Friends"], ["outgoing_request", "Sent"], ["blocked", "Blocked"]];
 
@@ -420,7 +292,7 @@ function renderFriends() {
     if (f.type === "incoming_request") return `<button data-f="accept" data-id="${id}">accept</button><button class="ghost" data-f="decline" data-id="${id}">decline</button><button class="danger" data-f="block" data-id="${id}">block</button>`;
     if (f.type === "outgoing_request") return `<button class="ghost" data-f="cancel" data-id="${id}">cancel</button>`;
     if (f.type === "blocked") return `<button class="ghost" data-f="unblock" data-id="${id}">unblock</button>`;
-    return `<a class="btn" href="#dms/user/${id}">message</a>${f.known ? `<a class="btn ghost" href="#memory/${id}">memory</a>` : ""}<button class="ghost" data-f="unfriend" data-id="${id}">unfriend</button><button class="danger" data-f="block" data-id="${id}">block</button>`;
+    return `<a class="btn" href="#discord/@me/user/${id}">message</a>${f.known ? `<a class="btn ghost" href="#memory/${id}">memory</a>` : ""}<button class="ghost" data-f="unfriend" data-id="${id}">unfriend</button><button class="danger" data-f="block" data-id="${id}">block</button>`;
   };
   $("#friends").innerHTML = rows.map(f => `
     <div class="friend">

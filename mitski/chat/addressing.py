@@ -107,6 +107,9 @@ def split_questions(text):
 class Addressing(Component):
     def __init__(self, app):
         super().__init__(app)
+        self.apply_settings()
+
+    def apply_settings(self):
         self.triggers = [str(n).lower() for n in self.cfg.NAME_TRIGGERS or []]
         self.name_pattern = (
             re.compile(r"\b(" + "|".join(map(re.escape, self.triggers)) + r")\b", re.I) if self.triggers else None
@@ -224,7 +227,9 @@ class Addressing(Component):
 
     def her_names(self):
         names = {short_name(self.me).lower(), self.me.name.lower()} | set(self.triggers)
-        names |= {str(d.get("calls_her", {}).get("v", "")).lower() for d in self.memory.people.values()}
+        names |= {n.lower() for n in self.messages.own_names()}
+        called = {str(d.get("calls_her", {}).get("v", "")).lower() for d in self.memory.people.values()}
+        names |= called - self.memory.names_of_people()
         return {n for n in names if n}
 
     def person_names(self, guild):

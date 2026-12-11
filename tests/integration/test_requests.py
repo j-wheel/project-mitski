@@ -31,7 +31,7 @@ async def test_a_whole_recipe_gets_brushed_off_not_written_out(world):
     world.replies.append("lemon drizzle!! idk how to make it tho my mom does lol")
     await world.send(world.people["anna"], "mitski whats your favorite cake and can u give me a recipe")
     prompt = world.prompts[0]
-    assert "not a helper" in prompt and "just google it" in prompt
+    assert "not a helper" in prompt and "brush it off however you'd actually brush it off" in prompt
     assert "What to tell them" not in prompt and "bake 40 min" not in prompt
     assert "answer retry" not in world.app.metrics.done[-1].events
 

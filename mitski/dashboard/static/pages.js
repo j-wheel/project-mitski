@@ -222,10 +222,12 @@ async function openMemory(id) {
   try { p = await api(`/api/memory/${memId}`); } catch (err) { body.innerHTML = `<span class="muted">${esc(err.message)}</span>`; return; }
   const who = p.id;
   $("#mem-head").innerHTML = `<b>${esc(p.name)}</b> <span class="muted">${esc(p.username)}${p.call && p.call !== p.name ? ` · she calls them ${esc(p.call)}` : ""}</span>
-    ${p.blocked ? '<span class="badge bad">blocked</span>' : ""}${p.ignored && !p.blocked ? '<span class="badge">ignored</span>' : ""}
-    <span class="head-btn"><button class="ghost" data-mem="mem update ${who}">write notes now</button>
+    ${p.blocked ? '<span class="badge bad">blocked</span>' : ""}${p.ignored && !p.blocked ? '<span class="badge">ignored</span>' : ""}${p.frozen ? '<span class="badge info" title="she keeps what she knows and learns nothing new">frozen</span>' : ""}
+    <span class="head-btn">${p.frozen ? `<button class="ghost" data-mem="unfreezem ${who}">unfreeze</button>` : `<button class="ghost" data-mem="freezem ${who}" title="she keeps what she knows and learns nothing new">freeze</button>`}<a class="btn ghost" href="#discord/@me/user/${who}">message</a>
+    <button class="ghost" data-mem="mem update ${who}">write notes now</button>
     <button class="ghost" data-mem="mem reflect ${who}">rethink them</button>
-    <button class="danger" data-mem="forget ${who} all" data-confirm="Forget EVERYTHING about ${esc(p.name)}?">forget everything</button></span>`;
+    <button class="danger" data-mem="forget ${who} all" data-confirm="Forget EVERYTHING about ${esc(p.name)}?">forget everything</button>
+    ${p.blocked ? `<button class="ghost" data-mem="unblock ${who}">unblock</button>` : `<button class="danger" data-mem="block ${who}" data-confirm="Block ${esc(p.name)} on discord?">block</button>`}</span>`;
   let html = `<div class="mem-stats"><span>talked <b>${p.talks}</b> times</span><span>first seen <b>${p.first_seen ? day(p.first_seen) : "?"}</b></span><span>last seen <b>${ago(p.last_seen)}</b></span><span><b>${p.facts.length}</b> facts</span><span><b>${p.episodes.length}</b> conversations</span></div>`;
 
   if (p.feelings) {
@@ -317,7 +319,6 @@ $("#mem-body").addEventListener("submit", async e => {
 });
 
 pages.memory = id => { openMemory(id); };
-$("#person-browse").addEventListener("click", () => { if (personId) location.hash = `memory/${personId}`; });
 
 
 let cloudBoxes = [];
@@ -501,34 +502,6 @@ $("#c-who").addEventListener("change", searchChats);
 $("#c-days").addEventListener("change", searchChats);
 $("#h-who").addEventListener("change", loadHeatmap);
 pages.chats = () => { searchChats(); loadHeatmap(); loadDaily(); };
-
-
-async function openChannels(serverId) {
-  let data;
-  try { data = await api("/api/channels"); } catch { return; }
-  const server = data.servers.find(s => s.id === serverId);
-  if (!server) return;
-  $("#channels-card").classList.remove("hidden");
-  $("#channels-head").textContent = `Her channels in ${server.name} · tick where she talks`;
-  const groups = {};
-  for (const c of server.channels) (groups[c.category || "no category"] ||= []).push(c);
-  $("#channels").innerHTML = Object.entries(groups).map(([cat, rows]) => `
-    <div class="ch-group"><div class="ch-cat">${esc(cat)}</div>${rows.map(c => `
-      <label class="ch"><input type="checkbox" data-ch="${c.id}"${c.hers ? " checked" : ""}> #${esc(c.name)}
-        ${c.nsfw ? '<span class="badge bad">nsfw</span>' : ""}${c.muted ? '<span class="badge">muted</span>' : ""}</label>`).join("")}</div>`).join("");
-  $("#channels-card").scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-$("#channels").addEventListener("change", async e => {
-  const box = e.target.closest("input[data-ch]");
-  if (!box) return;
-  await act(`${box.checked ? "addchannel" : "delchannel"} ${box.dataset.ch}`);
-  loadServers();
-});
-$("#servers tbody").addEventListener("click", e => {
-  const btn = e.target.closest("button[data-act=channels]");
-  if (btn) openChannels(btn.closest("tr").dataset.id);
-});
 
 
 setInterval(() => { if (current === "her") loadHer(); }, 30000);

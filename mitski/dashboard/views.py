@@ -3,6 +3,8 @@ import time
 from collections import Counter, defaultdict, deque
 from datetime import datetime, timedelta
 
+from mitski.chat import pace
+from mitski.core.text import cut
 from mitski.social.feelings import EMOTIONS
 
 WORD = re.compile(r"[a-z0-9']+|[\U0001F300-\U0001FAFF☀-➿]")
@@ -69,6 +71,7 @@ def person_memory(app, uid):
         else None,
         "blocked": int(uid) in app.blocking.blocked,
         "ignored": int(uid) in app.cfg.ignored,
+        "frozen": memory.frozen(d),
     }
 
 
@@ -503,3 +506,40 @@ def counts_by_day(app, days=14):
         day = datetime.fromtimestamp(t, tz).date().isoformat()
         out[day]["hers" if mine else "theirs"] += 1
     return [{"day": d, **v} for d, v in sorted(out.items())]
+
+
+def _eta(app, msg, gid, minutes):
+    if app.messages.instant_in(gid):
+        return "answering right away (no delays there)"
+    if not app.routine.looking(gid):
+        doing = app.routine.doing(gid)
+        return f"she's {doing}, she'll see it when she checks her phone" if doing else "she'll see it soon"
+    if minutes > 0:
+        return f"taking her time here ({pace.words(minutes)})"
+    return "reading it now"
+
+
+def waiting(app, limit=30):
+    rows = []
+    for msg in list(app.state.waiting.values())[-limit:]:
+        channel = getattr(msg, "channel", None)
+        guild = getattr(channel, "guild", None)
+        gid = getattr(guild, "id", None)
+        minutes = app.pace.minutes(channel)
+        rows.append(
+            {
+                "author": app.messages.call(msg.author),
+                "channel": getattr(channel, "name", None) or "dm",
+                "channel_id": str(getattr(channel, "id", "")),
+                "guild": getattr(guild, "name", "") or "",
+                "guild_id": str(gid) if gid else "",
+                "dm": guild is None,
+                "text": cut(app.messages.text(msg) or msg.content or "", 200),
+                "t": msg.created_at.timestamp(),
+                "to_her": bool(app.addressing.talks_to_her(msg)),
+                "pace": pace.short(minutes) if minutes else "",
+                "eta": _eta(app, msg, gid, minutes),
+            }
+        )
+    rows.sort(key=lambda r: r["t"])
+    return rows

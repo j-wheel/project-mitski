@@ -7,8 +7,9 @@ log = logs.get("tasks")
 
 
 class Background:
-    def __init__(self):
+    def __init__(self, going_down=None):
         self._tasks = set()
+        self.going_down = going_down or (lambda: False)
 
     def spawn(self, coro, name=None):
         task = asyncio.get_running_loop().create_task(coro, name=name, context=contextvars.Context())
@@ -28,14 +29,16 @@ class Background:
         if task.cancelled():
             return
         error = task.exception()
-        if error is not None:
+        if error is not None and self.going_down():
+            log.info("background task %s stopped as she went offline (%s)", task.get_name(), type(error).__name__)
+        elif error is not None:
             log.error("background task %s failed", task.get_name(), exc_info=error)
 
     def __len__(self):
         return len(self._tasks)
 
     async def cancel_all(self):
-        tasks = list(self._tasks)
+        tasks = [task for task in self._tasks if task is not asyncio.current_task()]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

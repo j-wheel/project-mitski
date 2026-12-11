@@ -41,7 +41,8 @@ PICTURE_FILLER = re.compile(
     r"google|get|show|send|post|drop|give|me|us|a|an|the|some|of|it|and|that|this|one|them|again|real\s+quick|"
     r"rn|for|pics?|pictures?|photos?|images?|hey|yo|ok|okay|another|more|different|new|other|else|do|does|did|"
     r"you|u|ya|remember|how|what|whats|looks?|like|know|if|have|has|got|is|was|which|kinda|actually|literally|just|"
-    r"also|maybe|ur|your|yours|there|here|ever|already|still|to|in|on|at|with|i|im|i'm|we|guys)\b|[?!.,]+",
+    r"also|maybe|ur|your|yours|there|here|ever|already|still|to|in|on|at|with|i|im|i'm|we|guys|asking|ask|asked|"
+    r"want|wanted|wanna|need|lemme|let|see)\b|[?!.,]+",
     re.I,
 )
 PICTURE_MIN_CHARS = 3
@@ -335,7 +336,7 @@ class Brain(Component):
             log.info("%s: not for her (%s)", q.name, wants or "talking to someone else")
             return Thought(to_her=to_her, reply_type=reply_type, wants=wants, mood=mood)
         steps, picture_notes = await self._with_picture(q, tools, self._steps(plan, tools), plan, reply_type)
-        if self._should_search(q, tools, steps, reply_type):
+        if not asks_for_picture(q.newest) and self._should_search(q, tools, steps, reply_type):
             query = search_query(q.newest, q.her, self.messages.own_names())
             if len(query) >= 3:
                 steps.append({"tool": "search", "input": query})
@@ -391,14 +392,26 @@ class Brain(Component):
         )
 
     async def _with_picture(self, q, tools, steps, plan, reply_type):
+        asked = asks_for_picture(q.newest)
         if "picture" not in tools:
-            return steps, []
+            if not asked or SELF_PIC.search(q.newest):
+                return steps, []
+            log.info(
+                "%s asked for a picture, but she can't post one here: %s",
+                q.name,
+                self.app.images.why_not(q.channel) or "pictures are off",
+            )
+            return [s for s in steps if s["tool"] != "search"], [wording("thinking.cant_post_pictures")]
         if SELF_PIC.search(q.newest):
             return [s for s in steps if s["tool"] != "picture"], [wording("thinking.no_self_pics")]
-        asked = asks_for_picture(q.newest)
         source, query, again = self._picture_wanted(q) if asked or PICTURE_ASK.search(q.newest) else ("", "", False)
         if not (asked or again):
             return self._maybe_show(q, steps, plan, reply_type), []
+        wanted = " ".join([q.newest, source, query, *(str(s["input"]) for s in steps if s["tool"] == "picture")])
+        blocked = self.app.images.nsfw_blocked(q.channel, wanted)
+        if blocked:
+            log.info("%s asked for an nsfw picture, not posting it here: %s", q.name, blocked)
+            return [s for s in steps if s["tool"] not in ("picture", "search")], [wording("thinking.no_nsfw_here")]
         if not again and random.random() < float(self.cfg.PICTURE_SKIP_CHANCE):
             log.info("%s asked for a picture, she can't be bothered this time", q.name)
             steps = [s for s in steps if s["tool"] not in ("picture", "search")]
@@ -407,8 +420,14 @@ class Brain(Component):
             return steps, []
         search = next((s for s in steps if s["tool"] == "search"), None)
         if search is not None:
-            log.info("%s asked for a picture, looking for one instead of googling", q.name)
-            return [{"tool": "picture", "input": s["input"]} if s is search else s for s in steps], []
+            words = str(search["input"]).strip()
+            if len(words.split()) > PICTURE_MAX_WORDS or len(words) > PICTURE_MAX_CHARS:
+                text = source or q.newest
+                words = await self._search_words(text, query or picture_query(text, self.messages.own_names()))
+            if not words:
+                return [s for s in steps if s is not search], []
+            log.info("%s asked for a picture, looking for %r instead of googling", q.name, words)
+            return [{"tool": "picture", "input": words} if s is search else s for s in steps], []
         if not source:
             return steps, []
         query = await self._search_words(source, query)

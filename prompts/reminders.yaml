@@ -4,15 +4,15 @@
 
 # fills in: {when}
 already_set: >-
-  You already said you'd do that reminder ({when}), so just say so casually, like "already on it".
+  You already said you'd do that reminder ({when}), so just say so casually, in your own words.
 
 # fills in: {who}
 who_is_that: "They want you to remind {who} about something, but you don't know who that is, so ask."
 
 # she just set a reminder. fills in: {them}, {when}, {what}, {name}
 set: >-
-  You'll remind {them} {when} ({what}) and ping {them} then. Let {name} know like a friend would, short and casual
-  ("bet", "ok ill bug him at 8"), not like an assistant confirming it, and don't repeat their whole request back.
+  You'll remind {them} {when} ({what}) and ping {them} then. Let {name} know like a friend would, short and casual,
+  in your own words, not like an assistant confirming it, and don't repeat their whole request back.
 
 no_time: "They want a reminder but didn't say when (or you couldn't tell), so ask them when."
 

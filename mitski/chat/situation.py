@@ -72,6 +72,9 @@ class Situation(Component):
                 else ""
             )
             lines.append(say("chat.chatting_in", where=where, who=who))
+            nick = self.app.nicknames.note(guild)
+            if nick:
+                lines.append(nick)
         if mode == "ambient":
             lines.append(wording("chat.joining_in"))
         elif mode == "dm_open":

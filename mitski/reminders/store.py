@@ -26,12 +26,16 @@ class Reminder:
 
 class Reminders:
     def __init__(self, cfg):
-        self.on = cfg.REMINDERS
-        self.max_per_user = cfg.REMINDERS_MAX_PER_USER
-        self.max_days = cfg.REMINDERS_MAX_DAYS
+        self.cfg = cfg
+        self.apply_settings()
         self.file = JsonFile(cfg.paths.data_file("reminders.json"), {"next_id": 1, "items": []})
         self.next_id = 1
         self.items = []
+
+    def apply_settings(self):
+        self.on = self.cfg.REMINDERS
+        self.max_per_user = self.cfg.REMINDERS_MAX_PER_USER
+        self.max_days = self.cfg.REMINDERS_MAX_DAYS
 
     def load(self):
         saved = self.file.load()

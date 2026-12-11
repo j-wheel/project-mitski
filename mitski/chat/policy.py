@@ -13,7 +13,7 @@ MODES = (SAFE, NORMAL, UNRESTRICTED)
 ABOUT_MODES = {
     SAFE: "nice and normal, pg-13: no swearing, nothing sexual, no flirting, threats, insults or roasting",
     NORMAL: "how she usually is",
-    UNRESTRICTED: "no limits on language, crude or dark humour or harsh roasts",
+    UNRESTRICTED: "no filter: bold and unhinged, swears freely, crude and dark humour, savage roasts",
 }
 
 SEXUAL = re.compile(
@@ -66,6 +66,7 @@ SAFE_NOTE = PG13_NOTE
 SAFE_SERVER_NOTE = wording("safety.safe_server")
 SAFE_REMINDER = wording("safety.safe_reminder")
 UNRESTRICTED_NOTE = wording("safety.unrestricted_server")
+UNRESTRICTED_REMINDER = wording("safety.unrestricted_reminder")
 ALWAYS_NOTE = wording("safety.hard_limits")
 MINOR_HERE_NOTE = wording("safety.minor_here")
 REVIEW_SCHEMA = {
@@ -156,7 +157,17 @@ class ContentPolicy(Component):
         return f"{UNRESTRICTED_NOTE} {sexual} {ALWAYS_NOTE}" if mode == UNRESTRICTED else sexual
 
     def reminder(self, channel):
-        return SAFE_REMINDER if self.mode(channel) == SAFE else ""
+        mode = self.mode(channel)
+        if mode == SAFE:
+            return SAFE_REMINDER
+        if mode == UNRESTRICTED and not self.minors_here(channel):
+            return UNRESTRICTED_REMINDER
+        return ""
+
+    def heat(self, channel, minors=False):
+        if self.mode(channel) != UNRESTRICTED or minors:
+            return 0.0
+        return max(0.0, float(self.cfg.UNRESTRICTED_HEAT or 0))
 
     def tamed(self, channel, text):
         return tame(text) if self.mode(channel) == SAFE else text

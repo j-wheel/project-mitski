@@ -10,6 +10,7 @@ import yaml
 
 from mitski.admin import printchat
 from mitski.admin.registry import AMOD, help_text, parse
+from mitski.chat import pace
 from mitski.chat.blacklist import entries_in
 from mitski.chat.policy import ABOUT_MODES, MODES, SAFE
 from mitski.config import ConfigError, prefix_problem
@@ -34,6 +35,10 @@ CANCEL_WORDS = re.compile(r"\b(?:cancel|remove|delete|forget)\b")
 MEMORY_COMMANDS = {"mem", "forget", "note", "set"}
 EXPORT_FLAG = re.compile(r"(?:^|\s)--(png|pdf)(?=\s|$)", re.I)
 MODE_WORD = re.compile(rf"\b({'|'.join(MODES)})\b", re.I)
+PACE_WORD = re.compile(
+    r"(?P<reset>\b(?:default|reset|inherit|off|none)\b)|(?P<n>[+-]?\d+(?:\.\d+)?)\s*(?P<unit>h|hr|hrs|hours?|m|min|mins|minutes?)?\b",
+    re.I,
+)
 FILTER_WORD = re.compile(rf"\b({'|'.join(FILTER_LEVELS)})\b", re.I)
 HAND_SET = {"like": "like", "trust": "trust", "chemistry": "spark", "spark": "spark", "hurt": "hurt"}
 
@@ -98,6 +103,11 @@ NEEDS_IDS = {
     "addp",
     "delp",
 }
+
+
+def pace_minutes(number, unit):
+    minutes = float(number)
+    return minutes * 60 if unit and unit.lower().startswith("h") else minutes
 
 
 def pieces(text, size=CHUNK):
@@ -326,17 +336,30 @@ class AdminCommands(Component):
         if self.app.voice.where(channel.guild) == channel:
             self.app.tasks.spawn(self.app.voice.leave("muted"), name="voice-leave")
 
-    async def _mute(self, call):
+    def _server_channels(self, call):
+        if call.ids:
+            found = {i: self.app.get_channel(i) for i in dict.fromkeys(call.ids)}
+            return [c for c in found.values() if getattr(c, "guild", None) is not None], [
+                f"`{i}` isn't a server channel she can see"
+                for i, c in found.items()
+                if getattr(c, "guild", None) is None
+            ]
         channel = call.channel
-        if getattr(channel, "guild", None) is None:
-            return ["servers only"]
-        return self._add(MUTED, self.cfg.muted, [channel.id], self.channel_label, after=lambda _: self._left(channel))
+        return ([channel], []) if getattr(channel, "guild", None) is not None else ([], ["servers only"])
+
+    async def _mute(self, call):
+        channels, out = self._server_channels(call)
+        for channel in channels:
+            out += self._add(
+                MUTED, self.cfg.muted, [channel.id], self.channel_label, after=lambda _, c=channel: self._left(c)
+            )
+        return out
 
     async def _unmute(self, call):
-        channel = call.channel
-        if getattr(channel, "guild", None) is None:
-            return ["servers only"]
-        return self._remove(MUTED, self.cfg.muted, [channel.id], self.channel_label)
+        channels, out = self._server_channels(call)
+        if channels:
+            out += self._remove(MUTED, self.cfg.muted, [c.id for c in channels], self.channel_label)
+        return out
 
     async def mode_target(self, i):
         guild = self.messages.guild(i)
@@ -443,7 +466,8 @@ class AdminCommands(Component):
         listing = "\n".join(own) or "none"
         return [
             f"{about}\n\neverywhere else: **{filters.default}** (MEDIA_FILTER)\n\n**their own**\n{listing}\n"
-            "-# safe-mode chats are always strict, and off only works in age-restricted channels with known adults"
+            "-# safe-mode chats are always strict, and off only works where ADULT_CONTENT allows explicit stuff and "
+            "nobody in the chat is a minor"
         ]
 
     @staticmethod
@@ -524,6 +548,103 @@ class AdminCommands(Component):
     async def _listnodelay(self, call):
         listing = [self.guild_label(g) for g in sorted(self.cfg.no_delay)]
         return [f"**no delays ({len(listing)})**\n" + ("\n".join(listing) or "none, she takes her time everywhere")]
+
+    async def pace_target(self, i):
+        guild = self.app.get_guild(i)
+        if guild is not None:
+            return guild.id, self.guild_label(guild.id)
+        channel = self.app.get_channel(i)
+        if channel is not None and getattr(channel, "guild", None) is not None:
+            return channel.id, self.channel_label(channel.id)
+        return await self.mode_target(i)
+
+    def pace_label(self, key):
+        guild = self.app.get_guild(key)
+        if guild is not None:
+            return self.guild_label(key)
+        channel = self.app.get_channel(key)
+        if channel is None:
+            return f"`{key}`"
+        return self.channel_label(key) if getattr(channel, "guild", None) is not None else self.chat_label(channel)
+
+    async def _pace(self, call):
+        rest = SNOWFLAKE.sub(" ", call.rest).strip().lower()
+        word = PACE_WORD.search(rest)
+        if word is None or not call.ids:
+            low, high = self.app.pace.bounds
+            return [
+                f"usage: `{self.cfg.COMMAND_PREFIX}pace <minutes|default> <server, channel, dm or user id ...>`, "
+                f"from {low:g} to {high:g} minutes (like `{self.cfg.COMMAND_PREFIX}pace 10 <id>` or "
+                f"`{self.cfg.COMMAND_PREFIX}pace -5 <id>`)"
+            ]
+        minutes = None if word.group("reset") else pace_minutes(word.group("n"), word.group("unit"))
+        out = []
+        for i in dict.fromkeys(call.ids):
+            key, label = await self.pace_target(i)
+            if key is None:
+                out.append(label)
+                continue
+            now = self.app.pace.set(key, minutes)
+            if now is None:
+                inherited = self.app.pace.minutes(self.app.get_channel(key) or self.app.get_guild(key))
+                out.append(f"{label}: back to {pace.words(inherited)}")
+            else:
+                out.append(f"{label}: {pace.words(now)} (`{pace.short(now)}`)")
+        return out
+
+    async def _nick(self, call):
+        rest = SNOWFLAKE.sub(" ", call.rest).strip()
+        guild = self.app.get_guild(call.ids[0]) if call.ids else getattr(call.channel, "guild", None)
+        if guild is None or not rest:
+            return [f"usage: `{self.cfg.COMMAND_PREFIX}nick <server id> <nickname | off | auto>`"]
+        nicks = self.app.nicknames
+        word = rest.lower()
+        if word in ("auto", "pick", "random"):
+            return [await nicks.pick(guild, "told to pick one", by="owner")]
+        if word in ("off", "clear", "none", "reset"):
+            return [await nicks.set(guild, "", "told to clear it", by="owner")]
+        return [await nicks.set(guild, rest, "told to", by="owner")]
+
+    async def _freezem(self, call):
+        return self._freeze(call, True)
+
+    async def _unfreezem(self, call):
+        return self._freeze(call, False)
+
+    def _freeze(self, call, on):
+        memory = self.memory
+        if not call.ids:
+            frozen = [f"{d.get('name')} `{uid}`" for uid, d in memory.people.items() if memory.frozen(d)]
+            if on:
+                return ["**frozen memories**\n" + ("\n".join(frozen) or "nobody")]
+            return [f"usage: `{self.cfg.COMMAND_PREFIX}unfreezem <user id ...>`"]
+        out = []
+        for uid in dict.fromkeys(call.ids):
+            d = memory.people.get(str(uid))
+            if d is None:
+                out.append(f"she doesn't remember anything about {self.user_label(uid)} yet")
+            elif memory.frozen(d) == on:
+                out.append(f"{d.get('name')} is {'already' if on else 'not'} frozen")
+            else:
+                memory.freeze(uid, on)
+                out.append(
+                    f"froze her memory of {d.get('name')}: she keeps what she knows and learns nothing new"
+                    if on
+                    else f"{d.get('name')} isn't frozen anymore, she'll take notes on them again"
+                )
+        return out
+
+    async def _nicks(self, call):
+        return self.app.nicknames.report()
+
+    async def _paces(self, call):
+        p = self.app.pace
+        low, high = p.bounds
+        lines = [f"**everywhere else**: {pace.words(p.default)} (REPLY_PACE_MIN, {low:g} to {high:g} min allowed)"]
+        lines += [f"`{pace.short(m)}` · {self.pace_label(k)}" for k, m in sorted(p.paces.items(), key=lambda kv: kv[1])]
+        if len(lines) == 1:
+            lines.append("nowhere has a pace of its own")
+        return ["\n".join(lines)]
 
     async def _listchannels(self, call):
         listing = [self.channel_label(c) for c in sorted(self.cfg.channels)]
@@ -827,6 +948,8 @@ class AdminCommands(Component):
         return ["finishing up, then off" + (f" ({', '.join(busy)})" if busy else "")]
 
     async def _reload(self, call):
+        if self.app.stopping:
+            return ["already shutting down"]
         log.info("reloading (%s)", call.cmd)
         self.app.reload_soon()
         return ["meow"]

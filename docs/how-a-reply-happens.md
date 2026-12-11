@@ -29,7 +29,9 @@ Every message goes through `chat/router.py`:
 
 A reply is queued as its own numbered job (`#12` in the log), one at a time per channel. She waits until she'd
 plausibly see it: right away when she's free, later when her routine has her busy, gaming or asleep (never later in
-servers on `DELAY_EXCLUDE`).
+servers on `DELAY_EXCLUDE`). On top of that comes the reply pace of the channel, server or dm (`!pace`): a positive
+pace holds her back that many minutes (give or take 30%), a negative one has her look sooner when she's busy and
+answer quickly. Waiting on her pace doesn't make a message stale, and her notes say she's only getting to it now.
 
 ## The stages
 

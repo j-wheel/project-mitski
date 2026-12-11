@@ -4,7 +4,7 @@
 
 - Every server, dm and group chat has a mode, and it's `safe` until you change it with
   `!modeset <safe|normal|unrestricted> <id>` (a server id, a dm or group chat's channel id, or a user id for your dms
-  with them) or on the web UI's servers and dms pages. That includes chats she was already in and ones that start
+  with them) or in the settings on the web UI's Discord page. That includes chats she was already in and ones that start
   later. `!mode` shows one, `!modes` lists them all, and only chats that aren't safe are stored, in
   `data/server_modes.json`.
   - `safe` is nice and normal, PG-13: no swearing, nothing sexual, no flirting, no threats even as a joke, no insults
@@ -12,8 +12,12 @@
     draft that breaks the rules is rewritten, her notes model double-checks replies (`SAFETY_REVIEW`), and any line
     that still breaks them is dropped before sending. Reactions, stickers and gifs follow it too.
   - `normal` is how she usually is, and `ADULT_CONTENT` below decides where she can get explicit.
-  - `unrestricted` lifts the limits on language, crude and dark humour and harsh roasts. `ADULT_CONTENT` still decides
-    where she can get explicit.
+  - `unrestricted` takes her filter off: she's told to be bold and a bit unhinged, swear as much as she wants, be
+    crude, make dark and edgy jokes, roast hard, say the wild thing, have strong opinions and never soften, apologise
+    or add disclaimers, while still just chatting like a person, not doing tasks. A reminder of that ends her notes
+    there, and her replies run hotter (`UNRESTRICTED_HEAT` on top of `TEMPERATURE`) so she's less predictable. With
+    a minor around she gets neither, and `ADULT_CONTENT` still decides where she can get explicit. She isn't told
+    to use slurs, and nothing here makes her aim hate at people for who they are.
   - In every mode, nothing explicit or flirty around someone she knows is a minor, and nothing sexual about anyone
     under 18. Her custom status shows everywhere, so it's always held to `safe`.
   - In dms and group chats the mode decides how she talks too, but nothing gets explicit there, whatever the mode.
@@ -26,7 +30,8 @@
   (`ADULT_CONTENT: nsfw_channels`), never in dms and never when someone in the chat is a minor. Everywhere else she's
   told to keep it PG-13, and anything explicit that still comes out is held back before it's sent.
   `ADULT_CONTENT: never` turns it off everywhere, and `all_channels` allows it in any server channel (dms and minors
-  stay excluded).
+  stay excluded). Her gifs and pictures follow the same setting: a media filter of `off` (nsfw allowed) only counts
+  where `ADULT_CONTENT` allows explicit stuff and nobody in the chat is a minor, and is `moderate` everywhere else.
 - She reads people's roles and names, and the bio of people she talks to, for signs they're under 18: an age
   ("15", "16 y/o", "13-15", "she/her | 16"), or words like "minor", "-18", "under 18". When she finds one she treats
   them as a minor everywhere, including age-restricted channels, and an age goes into her memory as if they'd told

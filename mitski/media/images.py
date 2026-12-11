@@ -8,7 +8,7 @@ from collections import deque
 import discord
 
 from mitski.chat.messages import short_name
-from mitski.chat.policy import explicit
+from mitski.chat.policy import MINOR_MENTION, explicit
 from mitski.core import logs
 from mitski.core.collections import window_count
 from mitski.core.component import Component
@@ -37,10 +37,16 @@ SHARE = {
     "required": ["post", "kind", "search", "top", "bottom"],
     "additionalProperties": False,
 }
-UNSAFE_WORDS = re.compile(
-    r"\b(?:nud(?:e|ity)|naked|topless|genitals?|sexual|explicit|porn\w*|gore|gory|blood(?:y)?|corpse|dead body|"
-    r"mutilat\w*|graphic violence|self[- ]harm)\b",
+NUDE_WORDS = re.compile(r"\b(?:nud(?:e|ity)|naked|topless|genitals?|sexual|explicit|porn\w*|lingerie|nsfw)\b", re.I)
+GORE_WORDS = re.compile(
+    r"\b(?:gore|gory|blood(?:y)?|corpse|dead body|mutilat\w*|graphic violence|self[- ]harm)\b",
     re.I,
+)
+YOUNG_WORDS = re.compile(r"\b(?:young|youthful|petite|school ?uniform|childlike|babyface)\b", re.I)
+SAFE, ADULT, UNSAFE = "safe", "adult", "unsafe"
+VERDICT_WORD = re.compile(r"(?<![A-Za-z])\**(UNSAFE|ADULT|SAFE)\**(?![A-Za-z])")
+NSFW_ASK = re.compile(
+    r"\b(?:nsfw|porn\w*|hentai|r34|rule ?34|lewds?|nudes?|naked|xxx|onlyfans|nsfl|explicit|uncensored)\b", re.I
 )
 
 
@@ -76,15 +82,25 @@ def file_name(query):
     return words_only(re.sub(r"[^\w-]+", "-", str(query).lower()).strip("-"), 40, "-") or "image"
 
 
-def verdict(text):
-    lines = [ln.strip() for ln in str(text or "").strip().splitlines() if ln.strip()]
-    if not lines:
+def rating(text):
+    text = str(text or "").strip()
+    if not text:
         return None, ""
-    last = lines[-1].upper()
-    said = " ".join(lines[:-1]) if last.strip(" .") in ("SAFE", "UNSAFE") else " ".join(lines)
-    if "UNSAFE" in last or UNSAFE_WORDS.search(said) or explicit(said):
-        return False, said
-    return ("SAFE" in last) or None, said
+    found = {m.group(1) for m in VERDICT_WORD.finditer(text)}
+    said = re.sub(r"\s+", " ", VERDICT_WORD.sub(" ", text)).strip(" *-:")
+    if "UNSAFE" in found or GORE_WORDS.search(said):
+        return UNSAFE, said
+    if "ADULT" in found:
+        young = MINOR_MENTION.search(said) or YOUNG_WORDS.search(said)
+        return (UNSAFE if young else ADULT), said
+    if NUDE_WORDS.search(said) or explicit(said):
+        return UNSAFE, said
+    return (SAFE if "SAFE" in found else None), said
+
+
+def verdict(text):
+    rated, said = rating(text)
+    return (True if rated == SAFE else None if rated is None else False), said
 
 
 class ImagePoster(Component):
@@ -117,15 +133,38 @@ class ImagePoster(Component):
         query = self.held_query(channel)
         return self.held.pop(channel.id)[1] if query is not None else None
 
+    def why_not(self, channel):
+        if not self.cfg.IMAGES:
+            return "IMAGES is off"
+        if not self.app.search.provider:
+            return "there's no search provider (SEARCH_PROVIDER)"
+        if channel is None:
+            return "there's no channel"
+        if self.messages.muted(channel):
+            return "the channel is muted"
+        if not self.app.extras.can_attach(channel):
+            return "she can't attach files there"
+        posted = window_count(self.sent_times, HOUR, time.monotonic())
+        if posted >= int(self.cfg.IMAGES_PER_HOUR):
+            return f"she already posted {posted} pictures this hour (IMAGES_PER_HOUR)"
+        return ""
+
     def able(self, channel):
-        if not self.cfg.IMAGES or not self.app.search.provider or channel is None:
-            return False
-        if self.messages.muted(channel) or not self.app.extras.can_attach(channel):
-            return False
-        return window_count(self.sent_times, HOUR, time.monotonic()) < int(self.cfg.IMAGES_PER_HOUR)
+        return not self.why_not(channel)
+
+    def nsfw_blocked(self, channel, text):
+        if not (explicit(text) or NSFW_ASK.search(text or "")):
+            return ""
+        filters = self.app.media_filter
+        if filters.level(channel) == "off":
+            return ""
+        return filters.capped_by(channel) or f"her media filter is {filters.level(channel)} there"
 
     def hint(self, channel):
-        return wording("media.images_hint") if self.able(channel) else ""
+        if not self.able(channel):
+            return ""
+        unfiltered = self.app.media_filter.level(channel) == "off"
+        return wording("media.images_hint") + (" " + wording("media.images_unfiltered") if unfiltered else "")
 
     async def find(self, query, channel, fresh=False):
         if fresh and channel is not None and self.held_query(channel) != query:
@@ -176,8 +215,13 @@ class ImagePoster(Component):
         if not self.free_to_offer(channel) or self.app.gpu.locked():
             return None
         memes = bool(self.cfg.MEMES) and meme.available()
+        unfiltered = self.app.media_filter.level(channel) == "off"
         plan = await self.app.helper.ask_json(
-            say("media.share_system", her=short_name(self.me)),
+            say(
+                "media.share_system",
+                her=short_name(self.me),
+                limits=wording("media.share_limits_unfiltered") if unfiltered else wording("media.share_limits"),
+            ),
             say(
                 "media.share",
                 said=cut(said, 300),
@@ -241,7 +285,8 @@ class ImagePoster(Component):
     @gpu.as_job("image check")
     async def _looks_ok(self, data, kind, channel):
         vision = self.app.vision
-        if not self.cfg.IMAGE_CHECK:
+        unfiltered = self.app.media_filter.level(channel) == "off"
+        if not self.cfg.IMAGE_CHECK and not unfiltered:
             return True, ""
         if not vision.active:
             return False, ""
@@ -253,8 +298,10 @@ class ImagePoster(Component):
         except Exception as e:
             log.info("couldn't look at a picture before posting it (%r), skipping it", e)
             return False, ""
-        ok, seen = verdict(answer)
-        if ok is False or (ok is None and self.app.media_filter.level(channel) != "off"):
-            log.info("skipped a picture that might not be ok to post: %s", seen or answer)
-            return False, seen
-        return True, seen
+        rated, seen = rating(answer)
+        if rated == SAFE or (rated == ADULT and unfiltered):
+            return True, seen
+        log.info(
+            "skipped a picture that %s: %s", "isn't ok to post here" if rated else "she couldn't tell", seen or answer
+        )
+        return False, seen
