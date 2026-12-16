@@ -5,7 +5,7 @@ import math
 import os
 import re
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -300,6 +300,7 @@ class LlamaClient(Component):
         self.info = ServerInfo()
         self.breaker = Breaker(self.cfg.LLM_PAUSE_AFTER, self.cfg.LLM_PAUSE_SEC)
         self.slot_of = OrderedDict()
+        self.busy_slots = Counter()
         self.cache_stats = {"calls": 0, "prompt": 0, "cached": 0}
         self.gpu_use = GpuUse()
 
@@ -438,6 +439,22 @@ class LlamaClient(Component):
         self.slot_of[key] = slot
         return slot
 
+    def claim_slot(self, preferred, helper):
+        if preferred is None:
+            return None
+        if not self.busy_slots[preferred]:
+            self.busy_slots[preferred] += 1
+            return preferred
+        n = self.info.slots
+        order = list(range(n - 1, -1, -1)) if helper else list(range(n))
+        slot = next((s for s in order if not self.busy_slots[s]), preferred)
+        self.busy_slots[slot] += 1
+        return slot
+
+    def free_slot(self, slot):
+        if slot is not None and self.busy_slots[slot] > 0:
+            self.busy_slots[slot] -= 1
+
     def cache_report(self):
         c = self.cache_stats
         if not c["calls"]:
@@ -521,6 +538,7 @@ class LlamaClient(Component):
         if probs:
             payload["n_probs"] = probs
         prime = self._prime_payload(payload, stable)
+        preferred = payload.get("id_slot")
         room = self.room(payload["n_predict"])
         if room is not None and tokens_guess(prompt) > room:
             log.warning(
@@ -544,6 +562,11 @@ class LlamaClient(Component):
                 lock.holder_job = job
                 primed = None
                 droppable = held.p == gpu.BACKGROUND and drops < DROP_MAX
+                slot = self.claim_slot(preferred, helper)
+                if slot is not None:
+                    payload["id_slot"] = slot
+                    if prime is not None:
+                        prime["id_slot"] = slot
                 try:
                     if prime is not None:
                         primed = await self._prime(prime, timeout)
@@ -552,6 +575,7 @@ class LlamaClient(Component):
                     self._failed(e, background, time.monotonic() - sent, tokens_guess(prompt))
                     raise ModelUnavailable(f"{type(e).__name__}: {e}" if str(e) else type(e).__name__) from e
                 finally:
+                    self.free_slot(slot)
                     lock.holder_job = ""
             if data is not DROPPED:
                 break
@@ -650,6 +674,7 @@ class LlamaClient(Component):
             if body and ("lora" in payload or "id_slot" in payload) and REFUSED.search(body):
                 log.warning("llama-server refused the lora/slot settings (%s), going without them", body.strip())
                 self.info.lora, self.info.turns, self.info.slots = [], [], 1
+                self.app.gpu.set_lanes(1)
                 payload.pop("lora", None)
                 payload.pop("id_slot", None)
                 return await self._post(payload)
@@ -753,6 +778,7 @@ class LlamaClient(Component):
             log.warning("%s doesn't list LLM_MODEL %r (it has: %s)", self.url, wanted, ", ".join(ids[:8]))
         self.info.model = wanted or (ids[0] if ids else "")
         self.info.slots, self.info.lora, self.info.turns = 1, [], []
+        self.app.gpu.set_lanes(1)
         self.info.n_ctx = int(self.cfg.LLM_CONTEXT or 0)
         self.app.vision.extra = {}
         self.info.checked = True
@@ -803,6 +829,7 @@ class LlamaClient(Component):
             log.error("couldn't reach %s, is llama-server running?", self.url)
             return
         self.info.slots = int(props.get("total_slots") or 1)
+        self.app.gpu.set_lanes(self.info.slots)
         settings = props.get("default_generation_settings") or {}
         self.info.n_ctx = int(self.cfg.LLM_CONTEXT or 0) or int(settings.get("n_ctx") or props.get("n_ctx") or 0)
         if prompt_format.wants_auto(self.cfg):

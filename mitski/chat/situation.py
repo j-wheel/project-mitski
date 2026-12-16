@@ -205,6 +205,9 @@ class Situation(Component):
         anchor = self.anchor(msgs)
         if anchor:
             lines.append(anchor)
+        mind = self.app.mind.note_for(user, said, minors=self.minors_among([user, *people]))
+        if mind:
+            lines.append(mind)
         if self.cfg.STYLE_NOTE:
             lines.append(self.cfg.STYLE_NOTE)
         reminder = self.app.policy.reminder(channel)

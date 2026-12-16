@@ -501,3 +501,15 @@ kbd { font: 11px Consolas, Menlo, monospace; background: rgba(0,0,0,.2); border-
   .opt { grid-template-columns: 1fr; }
 }
 .opt-control .rng .num { width: 110px; }
+
+.mind-head { font-size: 16px; font-style: italic; margin-bottom: 6px; }
+.mind-narrative { white-space: pre-wrap; color: var(--text); background: var(--log-bg); border-left: 3px solid #605ca8; padding: 8px 12px; border-radius: 0 3px 3px 0; margin-bottom: 12px; line-height: 1.55; }
+.mind-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.mind-cols .mem-title { margin-top: 6px; }
+.mind-item { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
+.mind-item > div { flex: 1; min-width: 0; }
+.mind-item.done, .mind-item.dropped { opacity: .55; }
+.mind-read { padding: 6px 0; border-bottom: 1px dashed var(--border); }
+.guess-score { display: inline-block; min-width: 34px; font-weight: 600; color: #605ca8; }
+.mind-diary { font-size: 13px; padding: 4px 0; }
+@media (max-width: 1100px) { .mind-cols { grid-template-columns: 1fr; } }

@@ -339,6 +339,9 @@ class NotesMixin:
             if changes:
                 log.info("%s: %s", name, " | ".join(changes))
                 await self.log(f"**memory · {name}**\n" + "\n".join(changes))
+                mind = getattr(self.app, "mind", None)
+                if mind is not None:
+                    mind.noticed(min(5.0, 0.5 * len(changes)))
             else:
                 log.info("%s: nothing new", name)
             if self.embed.active:

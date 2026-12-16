@@ -336,6 +336,7 @@ def her_day(app, moodlog):
         "drift": (app.drift.data.get("checks") or [])[-30:] if app.drift.on else [],
         "tweets": (app.twitter.data.get("recent") or [])[-10:],
         "practice": app.practice.report(),
+        "mind": app.mind.view(),
     }
 
 

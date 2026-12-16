@@ -22,6 +22,10 @@ has a comment explaining it.
 ## Talking
 
 - Answers when she's pinged, replied to or named, and keeps talking with people for a bit after that
+- Thinks things over in quiet moments (`MIND`, see [Her mind](mind.md)): herself, her life, what she wants and the
+  people around her. She keeps thoughts grounded in what actually happened, a few goals of her own, lessons from how
+  conversations went, her read on people from their side (scored by how well it predicts what they do), a daily
+  diary and one narrative of where her head is at, and it colors how she talks
 - Joins in on conversations by herself when she has something to say (`INNER_THOUGHTS`, after [Proactive
   Conversational Agents with Inner Thoughts](https://arxiv.org/abs/2501.00383)). Every few messages (`THOUGHT_EVERY`, less often when
   it's busy) she has a quick thought about what's being said and rates how much she wants to say it, 1 to 5. At
@@ -363,13 +367,22 @@ How all of this works is in [Her memory](memory.md).
 
 - Plays the Wordle activity once a day (`WORDLE`), at some point between `WORDLE_HOURS` while she's free, in one of
   her channels (or `WORDLE_CHANNELS`) where she can see the channel, talk, use activities and use apps (she
-  doesn't try anywhere she can't, and says why in the log). If today's is already solved on her account (the board
-  is finished, or the game says to come back tomorrow) she doesn't play it again, she just keeps that result. Activities only run in a real Discord
-  client, so she plays in a real browser (Chromium through Playwright) logged in as her: it opens the channel,
-  launches Wordle from the apps button, types her guesses and reads the green, yellow and grey tiles, then Discord
-  posts her result like anyone's. Afterwards she says something about how it went (`WORDLE_COMMENT`)
+  doesn't try anywhere she can't, and says why in the log). Activities only run in a real Discord client, so she
+  plays in a real browser (Chromium through Playwright) logged in as her: it opens the channel, launches Wordle from
+  the apps button, clicks her guesses on the game's own keyboard and reads the green, yellow and grey tiles, then
+  Discord posts her result like anyone's. Afterwards she says something about how it went (`WORDLE_COMMENT`)
+- She only ever reads her own board. The small boards of everyone else who played today are left out, so someone
+  playing before her, or at the same time, changes nothing. If her own board is already finished she keeps that
+  result, and if it's half done she carries on from there
+- When something goes wrong she tries again: up to 3 browser sessions per try, each picking up the same board, and up
+  to 4 tries a day. After a failed try, or in the last 2 hours of `WORDLE_HOURS`, she plays at the next chance instead
+  of leaving it to luck. Words the game refuses cost nothing, and hard mode is noticed and followed. When Discord
+  itself says activities aren't allowed in a channel, she leaves that one alone for 3 days (`!wordle` there still
+  tries), so give `WORDLE_CHANNELS` more than one channel if you can
 - Without `WORDLE_CHEAT` she works it out from the colours alone, like a strong player: every guess is the one that
-  narrows down what's left the most. With it, she looks up today's answer online first and gets it in one or two
+  narrows down what's left the most, likely answers count for more than odd words, and near the end she picks what
+  gives the best chance of finishing in time. The last guess is always a word that can still be the answer. With it,
+  she looks up today's answer online first and gets it in one or two
 - Setting it up: `pip install playwright`, then `python -m playwright install chromium`, in the environment the bot
   runs in. Her browser login is kept in `data/browser/` (never in backups), so she logs in once. `!wordle` plays now
   (here, or `!wordle <channel id>`), `!wordle status` shows the last game and any problem

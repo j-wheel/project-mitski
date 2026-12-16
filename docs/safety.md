@@ -32,7 +32,9 @@
   `ADULT_CONTENT: never` turns it off everywhere, and `all_channels` allows it in any server channel (dms and minors
   stay excluded). Her gifs and pictures follow the same setting: a media filter of `off` (nsfw allowed) only counts
   where `ADULT_CONTENT` allows explicit stuff and nobody in the chat is a minor, and is `moderate` everywhere else.
-- She reads people's roles and names, and the bio of people she talks to, for signs they're under 18: an age
+- She reads people's roles and names, and the bio of people she talks to, for signs they're under 18 (numbers that
+  clearly aren't ages, like "Level 15+", "Lvl 80+", "Rank 17", "100+ messages" or "#14", don't count, and a bare
+  "40+" role isn't taken as an age either; wrong ones saved before are dropped when she starts): an age
   ("15", "16 y/o", "13-15", "she/her | 16"), or words like "minor", "-18", "under 18". When she finds one she treats
   them as a minor everywhere, including age-restricted channels, and an age goes into her memory as if they'd told
   her. The flags are kept in `data/age_flags.json` (also with memory off or after `!forgetme`) and clear when the

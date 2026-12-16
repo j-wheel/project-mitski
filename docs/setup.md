@@ -97,7 +97,10 @@ llama-server -m models/RVN-Q4_K_M-multilingual.gguf --mmproj models/mmproj-F16.g
 - `-np 3` gives three slots of 12288 tokens each (`-c` is split between them). She keeps each channel on its own slot,
   and helper jobs (notes, planning, checks) always use the last one. That way the long start of her prompt, which
   stays the same from reply to reply, is read from llama-server's cache instead of again every time. `!stats` shows
-  how much of her prompts came from the cache
+  how much of her prompts came from the cache. Slots also let her work in parallel: with 2 or more, her helper jobs
+  (memory notes, thinking things over, server notes, maintenance) run side by side on the free slots instead of one
+  at a time, and one slot always stays free for a reply, which still bumps background work like before. More slots
+  (`-np 4`) means more of it at once, but each slot gets less of `-c`, so raise `-c` with it
 - the q8 KV cache (`-ctk`/`-ctv`) halves the memory the context takes, for almost no loss
 - if you have the VRAM, a bigger quant of the same model (`RVN-Q5_K_M` or `RVN-Q6_K`) writes a little better, and a
   Q8 mmproj saves about half a GB over the F16 one

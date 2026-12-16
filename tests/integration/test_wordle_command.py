@@ -1,5 +1,8 @@
+import time
+
 import discord
 
+from mitski.games import wordle
 from mitski.testing.fakes import FakeMessage, settle
 
 
@@ -66,22 +69,43 @@ async def test_a_day_she_already_played_isnt_played_again_unless_forced(world, m
     assert played == [True]
 
 
-async def test_a_finished_board_is_read_instead_of_played(world):
-    rows = [("crane", "absent absent present absent present"), ("sound", "correct correct correct correct correct")]
-    tiles = []
-    for word, states in rows:
-        tiles += [{"s": s, "t": c.upper(), "k": "", "l": ""} for c, s in zip(word, states.split(), strict=True)]
-    tiles += [{"s": "empty", "t": "", "k": "", "l": ""}] * 20
+async def test_a_result_read_off_someone_elses_board_doesnt_cost_her_the_day(world):
+    player = world.app.wordle
+    result = {"day": player.today, "score": "X", "already": True, "guesses": []}
+    player.file.save({"last": player.today, "results": [result]})
+    player.load()
+    assert not player.played_today()
+    player.file.save({"last": player.today, "results": [{**result, "v": wordle.VERSION}]})
+    player.load()
+    assert player.played_today()
 
-    class Frame:
-        async def evaluate(self, js):
-            return tiles if "querySelectorAll" in js else "Statistics"
 
-    history, done = await world.app.wordle._already(Frame())
-    assert done and history == [("crane", "--y-y"), ("sound", "ggggg")]
-    tiles[5:] = [{"s": "empty", "t": "", "k": "", "l": ""}] * 25
-    history, done = await world.app.wordle._already(Frame())
-    assert not done and history == [("crane", "--y-y")]
+async def test_she_doesnt_leave_it_to_chance_after_a_failed_try_or_late_in_the_day(world, monkeypatch):
+    player = world.app.wordle
+    world.app.cfg.WORDLE = True
+    world.app.cfg.WORDLE_HOURS = [0, 24]
+    monkeypatch.setattr(wordle.random, "random", lambda: 0.99)
+    monkeypatch.setattr(wordle, "HURRY_HOURS", 0)
+    assert not player.due()
+    player.data["tries"] = {player.today: 1}
+    assert player.due()
+    player.data["tries"] = {player.today: wordle.TRIES_PER_DAY}
+    assert not player.due()
+    player.data["tries"] = {}
+    monkeypatch.setattr(wordle, "HURRY_HOURS", 24)
+    assert player.due()
+
+
+async def test_a_channel_discord_refused_is_left_alone_for_a_few_days(world, monkeypatch):
+    player = world.app.wordle
+    world.app.cfg.WORDLE_CHANNELS = [world.channel.id]
+    world.guild.text_channels = [world.channel]
+    monkeypatch.setattr(world.app.routine, "free_in", lambda guild_id: True)
+    assert world.channel in player.channels()
+    player.data["refused"] = {str(world.channel.id): time.time()}
+    assert world.channel not in player.channels()
+    player.data["refused"] = {str(world.channel.id): time.time() - wordle.REFUSED_FOR - 1}
+    assert world.channel in player.channels()
 
 
 async def test_activities_count_in_text_channels_even_though_discord_py_strips_them(world, monkeypatch):

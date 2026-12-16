@@ -15,6 +15,7 @@ from mitski.chat.patterns import (
     SERVILE,
     STICKER_TAG,
     USER_MENTION,
+    close_tags,
 )
 from mitski.chat.policy import explicit
 from mitski.core import voice
@@ -71,6 +72,7 @@ class DraftFilter(Component):
         for line in text.split("\n"):
             if other_prefix and other_prefix.match(line):
                 break
+            line = close_tags(line)
             stickers = [f"[sticker: {s.strip()}]" for s in STICKER_TAG.findall(line)]
             line = STICKER_TAG.sub("", line)
             reaction = [] if reacted else [f"[reaction: {r.strip()}]" for r in REACTION_TAG.findall(line)][:1]

@@ -40,6 +40,7 @@ QUIET_WORLD = {
     "REPLY_BACK_CHANCE": 1.0,
     "INNER_THOUGHTS": False,
     "DOWNTIME": False,
+    "MIND": False,
     "THREAD_LINKS": False,
     "GIF_FAVORITES": False,
     "SERVER_STUDY_DAYS": 0,

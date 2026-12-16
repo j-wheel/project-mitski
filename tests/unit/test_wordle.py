@@ -5,7 +5,8 @@ from types import SimpleNamespace as NS
 import pytest
 
 from mitski.games import wordle_words as ww
-from mitski.games.wordle import WordlePlayer, row_pattern, rows_from_tiles
+from mitski.games.board import Board, BoardLost
+from mitski.games.wordle import WordlePlayer
 
 WORDS = ww.clean_words(
     """crane slate trace crate stare raise arise salet least roate apple angle ample maple eagle
@@ -51,65 +52,113 @@ def test_the_answer_is_found_in_what_a_search_says():
     assert ww.answer_from("no spoilers here, play first", WORDS) is None
 
 
-def test_tiles_read_from_the_page():
-    tiles = [
-        {"s": s, "t": c, "k": "", "l": ""}
-        for s, c in zip(["absent", "correct", "present", "absent", "correct"], "slate", strict=True)
-    ]
-    tiles += [{"s": "empty", "t": "", "k": "", "l": ""}] * 25
-    tiles += [{"s": "correct", "t": "a", "k": "a", "l": ""}]
-    rows = rows_from_tiles(tiles)
-    assert row_pattern(rows[0]) == "-gy-g" and row_pattern(rows[1]) is None
-    labelled = [
-        {"s": "", "t": "", "k": "", "l": f"{n} letter, {c}, {s}"}
-        for n, c, s in [
-            ("1st", "C", "correct"),
-            ("2nd", "R", "absent"),
-            ("3rd", "A", "present in another position"),
-            ("4th", "N", "absent"),
-            ("5th", "E", "correct"),
-        ]
-    ]
-    assert row_pattern(rows_from_tiles(labelled)[0]) == "g-y-g"
-    assert ww.grid([("crane", "g-y-g")]) == "🟩⬛🟨⬛🟩"
+def tiles(word="", states=""):
+    place = ("1st", "2nd", "3rd", "4th", "5th")
+    said = {"g": "correct", "y": "present in another position", "-": "absent"}
+    out = []
+    for i in range(5):
+        letter, state = word[i : i + 1], states[i : i + 1]
+        label = f"{place[i]} letter, {letter.upper() or 'empty'}" + (f", {said[state]}" if state else "")
+        out.append({"l": label, "c": "", "s": "", "t": letter})
+    return out
+
+
+def test_her_board_is_read_from_its_labels():
+    rows = [tiles("crane", "g-y-g"), tiles("eerie", "yg--g"), tiles("so")] + [tiles()] * 3
+    board = Board.of({"rows": rows, "others": 2, "keys": 26})
+    assert board.history == [("crane", "g-y-g"), ("eerie", "yg--g")] and board.word(2) == "so"
+    assert board.found and not board.over and ww.grid(board.history[:1]) == "🟩⬛🟨⬛🟩"
+
+
+def test_a_row_still_flipping_isnt_a_guess_yet():
+    board = Board.of({"rows": [tiles("crane", "g-y")] + [tiles()] * 5})
+    assert board.history == [] and board.word(0) == "crane"
+
+
+def test_a_board_is_over_when_solved_or_full():
+    solved = Board.of({"rows": [tiles("crane", "ggggg")] + [tiles()] * 5})
+    full = Board.of({"rows": [tiles("slate", "--g-g")] * 6})
+    assert solved.won and solved.over and full.over and not full.won
+    assert not Board.of({"rows": [tiles("crane", "ggggg")]}).found and not Board.of(None).over
 
 
 class FakeGame:
-    def __init__(self, answer, unknown=()):
-        self.answer, self.unknown, self.rows, self.typed = answer, set(unknown), [], []
+    def __init__(self, answer, unknown=(), saved=()):
+        self.answer, self.unknown, self.typed = answer, set(unknown), []
+        self.rows = [(w, ww.feedback(w, answer)) for w in saved]
+        self.browser, self.frame = NS(shot=self.nothing), None
 
-
-def player_against(game, monkeypatch, cheat=None):
-    player = WordlePlayer.__new__(WordlePlayer)
-
-    async def typed(browser, frame, word):
-        game.typed.append(word)
-        if word not in game.unknown:
-            game.rows.append(ww.feedback(word, game.answer))
-
-    async def row(browser, frame, turn):
-        return game.rows[turn] if turn < len(game.rows) else None
-
-    async def nothing(*args):
+    async def nothing(self, *args):
         return None
 
-    monkeypatch.setattr(player, "_type", typed)
-    monkeypatch.setattr(player, "_row", row)
-    monkeypatch.setattr(player, "_erase", nothing)
-    monkeypatch.setattr("mitski.games.wordle.FLIP_WAIT", 0)
-    return player, NS(shot=nothing)
+    clear = nothing
+
+    async def read(self):
+        rows = [tiles(w, p) for w, p in self.rows]
+        return Board.of({"rows": rows + [tiles()] * (6 - len(rows)), "keys": 26})
+
+    async def guess(self, word, turn):
+        assert turn == len(self.rows)
+        self.typed.append(word)
+        if word in self.unknown:
+            return "refused"
+        self.rows.append((word, ww.feedback(word, self.answer)))
+        return "played"
 
 
-def test_she_plays_a_whole_game_and_skips_words_the_game_refuses(monkeypatch):
-    game = FakeGame("sound", unknown={"crane", "slate"})
-    player, browser = player_against(game, monkeypatch)
-    history = asyncio.run(player._solve(browser, None, WORDS, None))
-    assert history[-1] == ("sound", "ggggg") and len(history) <= 6
-    assert all(g not in game.unknown for g, _ in history)
+def solve(game, words=WORDS, known=None):
+    player = WordlePlayer.__new__(WordlePlayer)
+    player.weights = {}
+    return asyncio.run(player._solve(game, words, known))
 
 
-def test_cheating_gets_it_in_one_or_two(monkeypatch):
-    game = FakeGame("geese")
-    player, browser = player_against(game, monkeypatch)
-    history = asyncio.run(player._solve(browser, None, WORDS, "geese"))
-    assert history[-1] == ("geese", "ggggg") and len(history) <= 2
+def test_she_plays_a_whole_game_and_skips_words_the_game_refuses():
+    game = FakeGame("sound", unknown={"salet", "crane", "slate"})
+    board = solve(game)
+    assert board.won and board.history[-1][0] == "sound"
+    assert len(game.typed) == len(set(game.typed))
+
+
+def test_she_carries_on_from_a_board_thats_already_started():
+    game = FakeGame("sound", saved=["crane", "slide"])
+    board = solve(game)
+    assert board.won and [w for w, _ in board.history[:2]] == ["crane", "slide"]
+    assert not {"crane", "slide"} & set(game.typed)
+
+
+def test_looking_it_up_gets_it_in_one_or_two():
+    board = solve(FakeGame("geese"), known="geese")
+    assert board.won and len(board.history) <= 2
+
+
+def test_a_looked_up_answer_thats_wrong_is_dropped():
+    board = solve(FakeGame("sound"), known="geese")
+    assert board.won and board.history[-1][0] == "sound"
+
+
+def test_an_answer_thats_on_no_list_is_spelled_out_from_the_colours():
+    words = [w for w in WORDS if w != "zilch"]
+    board = solve(FakeGame("zilch", saved=["zincs", "lynch"]), words)
+    assert board.won and board.history[-1][0] == "zilch"
+
+
+def test_a_game_that_refuses_everything_ends_instead_of_going_on_forever():
+    class Stubborn(FakeGame):
+        async def guess(self, word, turn):
+            return "refused"
+
+    with pytest.raises(BoardLost):
+        solve(Stubborn("sound"))
+
+
+def test_likely_answers_weigh_more_than_odd_words_and_plurals():
+    weights = ww.weigh(["sound", "zilch", "vodun", "cakes"], ["sound"], ["cakes", "zilch"])
+    assert weights["sound"] > weights["zilch"] > weights["cakes"] > weights["vodun"] > 0
+
+
+def test_the_last_turn_is_always_a_word_that_can_be_the_answer():
+    candidates = ["bound", "found", "hound", "mound", "pound", "round", "sound", "wound"]
+    history = [("crane", "-----")] * 5
+    assert ww.pick(candidates, WORDS, history, weights={"hound": 1.0}) == "hound"
+    earlier = ww.pick(candidates, WORDS, history[:3], weights=ww.weigh(WORDS, WORDS))
+    assert earlier in WORDS

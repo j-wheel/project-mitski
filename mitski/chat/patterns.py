@@ -20,6 +20,22 @@ IMAGE_TAG = re.compile(
     re.I,
 )
 LONE_TAG = re.compile(r"\[[^\[\]]{1,300}\]")
+UNCLOSED_TAG = re.compile(
+    r"\[\s*(sticker|image|img|pic|picture|photo|meme|gif|video|youtube video|link|file|attachment|audio|screenshot|"
+    r"reaction|reacts?|reacted|media|search|query|notes?|memory|tool)\b\s*:?([^\[\]]*)$",
+    re.I,
+)
+
+
+def close_tags(line):
+    m = UNCLOSED_TAG.search(line or "")
+    if m is None:
+        return line
+    kind, rest = m.group(1).lower(), m.group(2)
+    if kind == "sticker":
+        name = re.split(r"[(\u2026]|\.\.\.", rest, maxsplit=1)[0].strip()
+        return line[: m.start()] + (f"[sticker: {name}]" if name else "")
+    return line[: m.start()] + "[" + m.group(1) + ":" + rest.rstrip(".\u2026 ") + "]"
 
 
 def is_tag(line):

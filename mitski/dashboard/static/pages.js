@@ -76,6 +76,27 @@ async function loadHer() {
     ? h.tweets.slice().reverse().map(t => `<div class="tweet">${esc(t.text)} <span class="muted">${ago(t.t)}</span></div>`).join("")
     : '<span class="muted">no tweets yet</span>';
   $("#practice-line").textContent = h.practice;
+  drawMind(h.mind);
+}
+
+function drawMind(m) {
+  const box = $("#mind-card");
+  if (!m || !m.on) { box.innerHTML = '<span class="muted">MIND is off</span>'; $("#mind-meta").textContent = ""; return; }
+  $("#mind-meta").textContent = `${m.cycles} times thought over${m.last ? `, last ${ago(m.last)}` : ""} · ${m.salience}/${m.threshold} until the next`;
+  const goalIcon = { active: "🎯", done: "✓", dropped: "✗" };
+  const goals = m.goals.map(g => `<div class="mind-item ${esc(g.status)}"><span class="fid">${esc(g.id)}</span><div>${goalIcon[g.status] || ""} ${esc(g.text)}${g.why ? `<div class="small-text muted">why: ${esc(g.why)}</div>` : ""}${g.progress ? `<div class="small-text">so far: ${esc(g.progress)}</div>` : ""}</div><button class="mini ghost" data-cmd="mind forget ${esc(g.id)}">forget</button></div>`).join("") || '<span class="muted">no goals yet</span>';
+  const thoughts = m.thoughts.map(t => `<div class="mind-item"><span class="fid">${esc(t.id)}</span><div>${t.kind === "musing" ? "🌙" : "💭"} ${esc(t.text)}<div class="small-text muted">${esc(t.kind)}${t.about && t.about.length ? ` · about ${esc(t.about.join(", "))}` : ""} · weight ${t.w} · from ${esc((t.evidence || []).join(", "))}</div></div><button class="mini ghost" data-cmd="mind forget ${esc(t.id)}">forget</button></div>`).join("") || '<span class="muted">no thoughts yet</span>';
+  const lessons = m.lessons.slice().reverse().map(l => `<div class="mind-item"><span class="fid">${esc(l.id)}</span><div>📝 ${esc(l.text)}${l.name ? ` <span class="muted">(${esc(l.name)})</span>` : ""}</div><button class="mini ghost" data-cmd="mind forget ${esc(l.id)}">forget</button></div>`).join("") || '<span class="muted">no lessons yet</span>';
+  const reads = m.reads.map(r => `<div class="mind-read"><b>${esc(r.name)}</b> <span class="muted small-text">${ago(r.t)}</span>${r.guesses.map(g => `<div class="small-text"><span class="guess-score" style="opacity:${0.35 + 0.65 * (g.score ?? 0.5)}">${Math.round((g.score ?? 0.5) * 100)}%</span> ${esc(g.text)} <span class="muted">(${esc(String(g.kind).replace(/_/g, " "))})</span></div>`).join("")}${r.approach ? `<div class="small-text muted">next time: ${esc(r.approach)}</div>` : ""}</div>`).join("") || '<span class="muted">she hasn\'t read anyone from their side yet</span>';
+  const diary = m.journal.slice().reverse().map(j => `<div class="mind-diary"><b>${esc(j.day)}</b> ${esc(j.text)}</div>`).join("") || '<span class="muted">no diary yet</span>';
+  box.innerHTML = `
+    ${m.headline ? `<div class="mind-head">“${esc(m.headline)}”${m.tone ? ` <span class="muted">— ${esc(m.tone)}</span>` : ""}</div>` : ""}
+    ${m.narrative ? `<div class="mind-narrative">${esc(m.narrative)}</div>` : ""}
+    <div class="mind-cols">
+      <div><div class="mem-title">Goals</div>${goals}<div class="mem-title">Lessons</div>${lessons}</div>
+      <div><div class="mem-title">Thoughts</div>${thoughts}</div>
+      <div><div class="mem-title">Her read on people</div>${reads}<div class="mem-title">Diary</div>${diary}</div>
+    </div>`;
 }
 
 function drawTimeline(h) {

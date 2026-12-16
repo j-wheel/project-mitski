@@ -605,6 +605,35 @@ class AdminCommands(Component):
             return [await nicks.set(guild, "", "told to clear it", by="owner")]
         return [await nicks.set(guild, rest, "told to", by="owner")]
 
+    async def _mind(self, call):
+        mind = self.app.mind
+        words = call.rest.split()
+        word = words[0].lower() if words else ""
+        if word in ("think", "now"):
+            if mind.thinking:
+                return ["she's already thinking things over"]
+            started = time.monotonic()
+            changes = await mind.think_now(forced=True)
+            took = f" ({time.monotonic() - started:.0f}s)"
+            return [f"**thought it over**{took}\n" + ("\n".join(changes) or "nothing new came of it")]
+        if word == "forget" and len(words) > 1:
+            return mind.forget(words[1])
+        if word in ("diary", "journal"):
+            entries = mind.data["journal"][-5:]
+            return ["\n\n".join(f"**{j['day']}** {j['text']}" for j in entries) or "no diary entries yet"]
+        if word == "read" and len(words) > 1:
+            uid = call.ids[0] if call.ids else self.memory.find_person(" ".join(words[1:]))[0]
+            read = mind.data["reads"].get(str(uid)) if uid else None
+            if not read:
+                return ["she hasn't thought about them from their side yet"]
+            guesses = "\n".join(
+                f"`{g['id']}` ({g.get('kind', '')}, {g.get('score', 0.5):.1f}) {g['text']}"
+                for g in read.get("guesses", [])
+            )
+            approach = f"\n**next time** {read['approach']}" if read.get("approach") else ""
+            return [f"**her read on {read.get('name')}**\n{guesses or 'nothing'}{approach}"]
+        return mind.report()
+
     async def _freezem(self, call):
         return self._freeze(call, True)
 

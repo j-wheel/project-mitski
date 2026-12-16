@@ -1187,6 +1187,7 @@ class ReplyPipeline(Component):
         reply.outcome = "sent"
         self.app.activity.note("replies")
         self.app.nicknames.after_reply(reply.channel)
+        self.app.mind.noticed(1.5 if reply.long else 1.0)
         if reply.ack:
             self.app.acks.remember(reply.lines)
         return True

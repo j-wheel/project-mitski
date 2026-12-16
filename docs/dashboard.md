@@ -64,7 +64,9 @@ or person, or start with `>` to run one of her commands right there (`> paces`, 
     `blacklist add ...`), with history (up and down arrows) and a searchable list of every command. What a command
     says later, like "maintenance done", shows up there too. `!printchat` needs a Discord channel, and `!mute` /
     `!unmute` need channel ids here
-- Her day & mood: her next 24 hours as a timeline (asleep, busy, gaming, free) with her plan, how strongly she feels
+- Her day & mood: what's on her mind (see [Her mind](mind.md)): where her head is at, her goals, thoughts, lessons,
+  her read on people with how sure she is, and her diary, with "think it over now" and "forget" on anything. Then
+  her next 24 hours as a timeline (asleep, busy, gaming, free) with her plan, how strongly she feels
   each emotion right now and why, a chart of her mood through the day, her body and where she is in her cycle, her
   drift check scores over time, her last tweets and practice. Buttons free her up, keep her busy or replan her day
 - Discord: her servers, channels and DMs in one place

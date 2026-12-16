@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import random
 import re
@@ -35,6 +36,19 @@ ADULT_AGE = re.compile(
     re.I,
 )
 ADULT_WORDS = re.compile(r"(?<!\d)18\s*\+|\b(?:adult|over\s*18|18\s*and\s*(?:up|over))\b", re.I)
+NOT_AGE = re.compile(
+    r"\b(?:level|lvl|lv|rank(?:ed)?|tier|prestige|season|xp|exp|mmr|elo|rating|ilvl|floor|stage|wave|chapter|"
+    r"episode|ep|top|page|room|team|squad|no|nr|number|id|streak|wins?|kills?|place)\.?\s*[:#.\-]?\s*\d+\s*\+?"
+    r"|#\s*\d+\+?"
+    r"|\d+\s*\+?\s*(?:k\b|%|x\b|messages?\b|msgs?\b|invites?\b|boosts?\b|days?\b|weeks?\b|months?\b|hours?\b|"
+    r"hrs?\b|mins?\b|followers?\b|subs?\b|wins?\b|kills?\b|games?\b|points?\b|pts\b|xp\b|levels?\b|lvls?\b|"
+    r"streak\b|iq\b|cm\b|kg\b|lbs?\b|ms\b|fps\b|hz\b|members?\b|people\b|servers?\b|stars?\b|hearts?\b)"
+    r"|\d+(?:st|nd|rd|th)\b",
+    re.I,
+)
+ROLE_WHY = re.compile(r"^their role ('(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\") says")
+GATE_MAX = 30
+AGE_WORD = re.compile(r"\b(?:age[ds]?|years?\s+old|y/?o)\b", re.I)
 BORN = re.compile(r"\b(?:born(?:\s+in)?|b\.|est\.?)\s*'?((?:19|20)\d\d)\b", re.I)
 PROFILE_TTL = 24 * 3600
 HOUR = 3600
@@ -46,8 +60,12 @@ class Signal:
     why: str
 
 
+def without_numbers_that_arent_ages(text):
+    return re.sub(r"\s+", " ", NOT_AGE.sub(" ", str(text or ""))).strip()
+
+
 def read_signal(text, where):
-    text = str(text or "").strip()
+    text = without_numbers_that_arent_ages(text)
     if not text:
         return None
     m = MINOR_RANGE.search(text)
@@ -64,13 +82,15 @@ def read_signal(text, where):
 
 
 def read_adult(text, where, year=None):
-    text = str(text or "").strip()
+    text = without_numbers_that_arent_ages(text)
     if not text or read_signal(text, where) is not None:
         return None
-    m = ADULT_AGE.search(text)
-    if m:
+    for m in ADULT_AGE.finditer(text):
         age = next(int(g) for g in m.groups() if g)
-        return Signal(age, f'{where} says "{m.group(0).strip(" |•·/,([{)]}")}"')
+        shown = m.group(0).strip(" |•·/,([{)]}")
+        if shown.endswith("+") and age > GATE_MAX and not AGE_WORD.search(text):
+            continue
+        return Signal(age, f'{where} says "{shown}"')
     m = BORN.search(text)
     if m and year:
         age = year - int(m.group(1))
@@ -111,6 +131,43 @@ class AgeGuard(Component):
     def save(self):
         self.file.save(self.flags)
         self.adults_file.save(self.adults)
+
+    def recheck(self):
+        wrong = []
+        for store, reader in ((self.flags, read_signal), (self.adults, read_adult)):
+            for uid, sources in list(store.items()):
+                entry = sources.get("roles") or {}
+                m = ROLE_WHY.match(str(entry.get("why") or ""))
+                if not m:
+                    continue
+                try:
+                    role = ast.literal_eval(m.group(1))
+                except (ValueError, SyntaxError):
+                    continue
+                again = reader(role, f"their role {role!r}")
+                if again is not None and again.age == entry.get("age"):
+                    continue
+                sources.pop("roles")
+                if not sources:
+                    store.pop(uid)
+                wrong.append((uid, role, entry))
+        for uid, role, entry in wrong:
+            log.info("%s: their role %r isn't an age after all, dropped %s", uid, role, entry.get("why"))
+            self._forget_role_age(uid, entry)
+        if wrong:
+            self.save()
+        return wrong
+
+    def _forget_role_age(self, uid, entry):
+        d = self.memory.people.get(str(uid))
+        slot = (d or {}).get("slots", {}).get("age")
+        if not slot or "their role" not in str(slot.get("q") or ""):
+            return
+        if entry.get("age") is not None and str(slot.get("v")) != str(entry["age"]):
+            return
+        del d["slots"]["age"]
+        self.memory.dirty = True
+        log.info("%s: forgot the age %s their role seemed to say", d.get("name"), entry.get("age"))
 
     def flag_of(self, uid):
         found = self.flags.get(str(uid)) or {}

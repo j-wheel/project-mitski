@@ -12,6 +12,7 @@ import discord
 from mitski.admin import own_sends
 from mitski.admin.commands import AdminCommands
 from mitski.admin.relay import RelayLog
+from mitski.brain.mind import Mind
 from mitski.brain.planner import Brain
 from mitski.brain.search import WebSearch
 from mitski.brain.tools import Toolbox
@@ -209,6 +210,7 @@ class App:
         self.knowledge = Knowledge(self)
         self.life = Life(self)
         self.downtime = Downtime(self)
+        self.mind = Mind(self)
         self.maintenance = Maintenance(self)
         self.situation = Situation(self)
         self.blacklist = Blacklist(self)
@@ -375,6 +377,7 @@ class App:
                 )
         await self.profiles.apply()
         self.memory.check_names()
+        self.ages.recheck()
         for line in startup_report(self):
             log.info("%s", line)
         self.device.report()
@@ -409,6 +412,7 @@ class App:
             ("routine", self.routine.run()),
             ("device", self.device.run()),
             ("nicknames", self.nicknames.run()),
+            ("mind", self.mind.run()),
             ("feelings", self.feelings.run()),
             ("custom-status", self.custom_status.run()),
             ("twitter", self.twitter.run()),
@@ -436,6 +440,7 @@ class App:
         self.policy.load()
         self.media_filter.load()
         self.nicknames.load()
+        self.mind.load()
         self.pace.load()
         self.acks.load()
         self.wordle.load()
@@ -466,6 +471,8 @@ class App:
         self.vision.save_if_dirty()
         if self.emojis.dirty:
             self.emojis.save()
+        if self.mind.dirty:
+            self.mind.save()
         self.saved_at = time.time()
 
     async def _save_loop(self):

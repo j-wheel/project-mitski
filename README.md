@@ -57,6 +57,7 @@ throwaway account and don't be surprised if it gets banned.
 - [Make her your own](docs/personality.md)
 - [Her routine](docs/routine.md)
 - [Her feelings](docs/feelings.md)
+- [Her mind](docs/mind.md)
 - [Talking in vc](docs/voice.md)
 - [Commands](docs/commands.md)
 - [Dashboard](docs/dashboard.md)

@@ -140,22 +140,36 @@ class Maintenance(Component):
             log.warning("%s failed", what, exc_info=True)
         return True
 
+    def workers(self):
+        lanes = int(getattr(self.app.gpu, "lanes", 1) or 1)
+        return max(1, lanes - 1)
+
+    async def _pool(self, jobs, done):
+        queue = list(jobs)
+
+        async def worker():
+            while queue and not self.stopping:
+                what, make, undo = queue.pop(0)
+                if not await self._job(what, make, done) and undo is not None:
+                    undo()
+
+        await asyncio.gather(*(worker() for _ in range(max(1, min(self.workers(), len(queue))))))
+        for _what, _make, undo in queue:
+            if undo is not None:
+                undo()
+
     async def _run(self, todo, report):
         token = gpu.FORCED.set(True)
         done, memory, downtime = [], self.memory, self.app.downtime
         try:
-            while downtime.waiting and not self.stopping:
-                if downtime.working:
-                    await asyncio.sleep(1)
-                    continue
+            while downtime.working and not self.stopping:
+                await asyncio.sleep(1)
+            jobs = []
+            while downtime.waiting:
                 key = min(downtime.waiting, key=lambda k: downtime.waiting[k][0])
-                _since, make, what = downtime.take(key)
-                downtime.working = what
-                try:
-                    await self._job(what, make, done)
-                finally:
-                    downtime.working = ""
-                    downtime.done += 1
+                spec = downtime.specs.get(key)
+                row = downtime.take(key)
+                jobs.append((row[2], row[1], lambda k=key, r=row, sp=spec: downtime.put_back(k, r, sp)))
             for uid in todo["people"]:
                 user, channel = memory.last_user.get(uid), memory.last_channel.get(uid)
                 if user is None or channel is None or uid in memory.running:
@@ -165,15 +179,24 @@ class Maintenance(Component):
                     memory.running.add(user.id)
                     await memory.update(user, channel)
 
-                if not await self._job(f"noting what's new about {memory.name_of(user)}", note, done):
-                    break
+                jobs.append((f"noting what's new about {memory.name_of(user)}", note, None))
             for guild in todo["guilds"]:
                 if guild.id in self.app.servers.studying:
                     continue
                 self.app.servers.studying.add(guild.id)
-                if not await self._job(f"looking around {guild.name}", lambda g=guild: self.app.servers.study(g), done):
-                    self.app.servers.studying.discard(guild.id)
-                    break
+                jobs.append(
+                    (
+                        f"looking around {guild.name}",
+                        lambda g=guild: self.app.servers.study(g),
+                        lambda g=guild: self.app.servers.studying.discard(g.id),
+                    )
+                )
+            downtime.working = "maintenance"
+            try:
+                await self._pool(jobs, done)
+            finally:
+                downtime.working = ""
+                downtime.done += len(done)
             self.doing = "saving"
             await self.app.save()
             memory.expire(self.cfg.MEMORY_RETENTION_DAYS)

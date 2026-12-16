@@ -143,7 +143,7 @@ class InnerThoughts(Component):
             lines.append(f"[{i}] {who}: {cut(self.messages.text(m), 300)}{mark}")
         unsaid = list(self.unsaid[cid])
         earlier = say("thoughts.earlier", thoughts=" / ".join(unsaid)) + "\n\n" if unsaid else ""
-        mood = self.app.feelings.mood_words() or wording("thoughts.mood_normal")
+        mood = self.app.mind.thoughts_mood(self.app.feelings.mood_words() or wording("thoughts.mood_normal"))
         persona = self.app.policy.tamed(getattr(window[-1], "channel", None), self.cfg.PERSONA)
         system = say("thoughts.system", her=her, persona=persona)
         user = say("thoughts.task", her=her, chat="\n".join(lines), earlier=earlier, mood=mood, newest=newest)

@@ -95,6 +95,8 @@ command                     alias   what it does
 !pfp from search|danbooru           where the pictures come from
 !nick <server> <name|off|auto>  !nk  her nickname in a server (her server profile only): set it, off clears it, auto
                                      lets her think one up
+!mind [think|diary|read <who>|forget <id>]  !mn  what's on her mind: thoughts, goals, lessons, her read on
+                                    people and her diary (think: let her think it over now)
 !freezem [user id ...]      !fzm    freeze her memory of someone: she keeps what she knows and learns or changes nothing
                                     more (no ids: who's frozen)
 !unfreezem <user id ...>    !ufm    let her memory of them change again

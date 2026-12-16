@@ -221,6 +221,13 @@ GROUPS = (
                 "nicks", ("nkl", "nicknames"), "", "her nickname in every server, and when she'll think of a new one"
             ),
             Command(
+                "mind",
+                ("mn", "thoughts"),
+                "[think | diary | read <who> | forget <id|all>]",
+                "what's on her mind: her thoughts, goals, lessons and diary (think: let her think it over now, read: her "
+                "read on someone)",
+            ),
+            Command(
                 "freezem",
                 ("fzm", "freezememory"),
                 "[user id ...]",

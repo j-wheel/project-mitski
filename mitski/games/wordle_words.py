@@ -4,11 +4,21 @@ from collections import Counter
 
 GREEN, YELLOW, GREY = "g", "y", "-"
 WORD = re.compile(r"^[a-z]{5}$")
-OPENERS = ("crane", "slate", "trace", "crate", "stare", "raise", "arise", "salet", "least", "roate")
+OPENERS = ("salet", "crate", "trace", "slate", "crane")
 WORD_LIST_URLS = (
     "https://raw.githubusercontent.com/tabatkins/wordle-list/main/words",
     "https://raw.githubusercontent.com/dwyl/english-words/master/words_alpha.txt",
 )
+ANSWER_LIST_URLS = (
+    "https://gist.githubusercontent.com/cfreshman/a03ef2cba789d8cf00c08f767e0fad7b/raw/wordle-answers-alphabetical.txt",
+)
+COMMON_URLS = ("https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/en/en_50k.txt",)
+LIKELY, RARE = 1.0, 0.002
+COMMON_MOST, COMMON_LEAST = 0.3, 0.03
+INFLECTED = 0.1
+SCORED_AGAINST = 300
+POOL_MAX = 2600
+LOOK_AHEAD = 24
 
 
 def clean_words(text):
@@ -39,28 +49,122 @@ def narrow(words, history):
     return [w for w in words if all(fits(w, g, p) for g, p in history)]
 
 
-def _score(guess, candidates):
-    groups = Counter(feedback(guess, w) for w in candidates)
-    total = len(candidates)
-    return -sum(n / total * math.log2(n / total) for n in groups.values())
+def common_words(text):
+    return [w for w in (ln.split(" ")[0].strip().lower() for ln in str(text or "").splitlines()) if WORD.match(w)]
 
 
-def pick(candidates, allowed, history, rng=None, wide=400):
+def weigh(words, answers=(), common=()):
+    known, answers = set(words), set(answers)
+    place = {w: i for i, w in enumerate(common)}
+    out = {}
+    for w in known | (answers & known):
+        if w in answers:
+            out[w] = LIKELY
+            continue
+        if w not in place:
+            out[w] = RARE if answers or common else LIKELY
+            continue
+        share = 1 - place[w] / max(1, len(place))
+        out[w] = COMMON_LEAST + (COMMON_MOST - COMMON_LEAST) * share
+        if (w[-1] == "s" and w[-2] not in "su") or w[-2:] == "ed":
+            out[w] *= INFLECTED
+    return out
+
+
+def _groups(guess, candidates, weights):
+    groups = {}
+    for w in candidates:
+        groups.setdefault(feedback(guess, w), []).append(weights.get(w, RARE))
+    return groups
+
+
+def _bits(groups, total):
+    out = 0.0
+    for members in groups.values():
+        share = sum(members) / total
+        out -= share * math.log2(share)
+    return out
+
+
+def _best(candidates, weights):
+    return max(candidates, key=lambda w: (weights.get(w, RARE), w))
+
+
+def _win_with_two(candidates, pool, weights):
+    if len(candidates) <= 2:
+        return sum(weights.get(w, RARE) for w in candidates)
+    most = sum(weights.get(w, RARE) for w in candidates)
+    best = 0.0
+    for g in dict.fromkeys([*candidates, *pool]):
+        won = sum(max(m) for m in _groups(g, candidates, weights).values())
+        if won > best:
+            best = won
+            if best >= most - 1e-9:
+                break
+    return best
+
+
+def pick(candidates, allowed, history, rng=None, weights=None, turns=6, strict=False):
     if not candidates:
         return None
-    if len(candidates) <= 2:
-        return candidates[0]
-    if not history:
-        openers = [w for w in OPENERS if w in set(allowed) or w in set(candidates)]
+    weights = weights or {}
+    left = turns - len(history)
+    if left <= 1 or len(candidates) <= 2:
+        return _best(candidates, weights)
+    if not history and len(candidates) > 50:
+        openers = [w for w in OPENERS if w in set(allowed)]
         if openers:
-            return (rng.choice(openers) if rng else openers[0]) if len(candidates) > 50 else candidates[0]
-    pool = list(candidates)
-    if len(candidates) > 3:
-        sample = allowed if len(allowed) <= wide else _spread(allowed, wide)
-        pool = list(dict.fromkeys(candidates[:wide] + sample))
-    sample_candidates = candidates if len(candidates) <= 600 else _spread(candidates, 600)
-    in_set = set(candidates)
-    return max(pool, key=lambda w: (_score(w, sample_candidates), w in in_set))
+            return rng.choice(openers) if rng else openers[0]
+    ranked = sorted(candidates, key=lambda w: (-weights.get(w, RARE), w))
+    against = ranked[:SCORED_AGAINST]
+    total = sum(weights.get(w, RARE) for w in against)
+    pool = list(ranked[:SCORED_AGAINST])
+    if not strict:
+        others = sorted((w for w in allowed if weights.get(w, RARE) > RARE), key=lambda w: (-weights[w], w))
+        if len(others) < 100:
+            others = _spread(list(allowed), POOL_MAX)
+        pool = list(dict.fromkeys(pool + others[:POOL_MAX]))
+    inside = set(candidates)
+    scored = []
+    for g in pool:
+        groups = _groups(g, against, weights)
+        won = sum(max(m) for m in groups.values()) / total
+        own = weights.get(g, RARE) / total if g in inside else 0.0
+        scored.append((won if left == 2 else 0.0, _bits(groups, total) + own, g))
+    scored.sort(key=lambda x: (-x[0], -x[1], x[2]))
+    if left == 3 and len(against) <= 60:
+        rated = []
+        short = [g for _, _, g in scored[:LOOK_AHEAD]]
+        for _, bits, g in scored[:LOOK_AHEAD]:
+            groups = {}
+            for w in against:
+                groups.setdefault(feedback(g, w), []).append(w)
+            win = sum(
+                weights.get(g, RARE) if p == GREEN * 5 else _win_with_two(ws, short + pool[:200], weights)
+                for p, ws in groups.items()
+            )
+            rated.append((win / total, bits, g))
+        scored = sorted(rated, key=lambda x: (-round(x[0], 6), -x[1], x[2]))
+    return scored[0][2]
+
+
+def spell(history, words, n=60):
+    if not history:
+        return []
+    pairs = Counter(w[i : i + 2] for w in words for i in range(4))
+    ends = Counter((i, c) for w in words for i, c in enumerate(w))
+    beam = [("", 0.0)]
+    for i in range(5):
+        grown = []
+        for stem, score in beam:
+            for c in "abcdefghijklmnopqrstuvwxyz":
+                if any((p[i] == GREEN) != (g[i] == c) for g, p in history if p[i] == GREEN or g[i] == c):
+                    continue
+                bonus = math.log1p(ends[(i, c)]) + (math.log1p(pairs[stem[-1] + c]) if stem else 0)
+                grown.append((stem + c, score + bonus))
+        grown.sort(key=lambda x: -x[1])
+        beam = grown[:20000]
+    return [w for w, _ in beam if all(fits(w, g, p) for g, p in history)][:n]
 
 
 def _spread(words, n):
@@ -87,11 +191,6 @@ def answer_from(text, words):
         if low in known and low not in found:
             found.insert(0, low)
     return found[0] if found else None
-
-
-def read_states(states):
-    names = {"correct": GREEN, "present": YELLOW, "absent": GREY}
-    return "".join(names.get(str(s).lower(), "?") for s in states)
 
 
 TILE_LABEL = re.compile(

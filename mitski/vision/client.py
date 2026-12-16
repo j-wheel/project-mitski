@@ -74,8 +74,12 @@ class VisionClient:
         start = time.monotonic()
         async with self.lock:
             sent = time.monotonic()
+            slot = None
             if shared:
                 self.lock.holder_job = "vision"
+                slot = self.app.llm.claim_slot(payload.get("id_slot"), True)
+                if slot is not None:
+                    payload["id_slot"] = slot
             try:
                 status, body, data = await self._post(payload)
                 if status == 400 and shared and self.extra:
@@ -86,6 +90,7 @@ class VisionClient:
                     status, body, data = await self._post(payload)
             finally:
                 if shared:
+                    self.app.llm.free_slot(slot)
                     self.lock.holder_job = ""
         if shared:
             usage = (data or {}).get("usage") or {}

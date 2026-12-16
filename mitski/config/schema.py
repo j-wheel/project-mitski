@@ -691,6 +691,31 @@ SECTIONS = (
                 "DOWNTIME_MAX_WAIT_H", 12, "hours saved work waits at most, it runs anyway after that (one at a time)"
             ),
             Option(
+                "MIND",
+                True,
+                "she thinks things over in quiet moments: herself, her life, what she wants, the people around her and why she does what she does. she keeps thoughts grounded in what happened, a few goals of her own, lessons from how things went, her read on people and a daily diary, and it colors how she talks (data/mind.json, !mind)",
+            ),
+            Option(
+                "MIND_SALIENCE",
+                25,
+                "how much has to happen before she thinks it over: about a point per reply she sends, more when her notes on people change",
+            ),
+            Option(
+                "MIND_MIN_GAP_H",
+                3,
+                "hours at least between two times she thinks things over (and at most a day while anything happens)",
+            ),
+            Option(
+                "MIND_PEOPLE",
+                3,
+                "people she thinks about from their side each time (the ones she talked with most recently)",
+            ),
+            Option(
+                "MIND_IN_REPLIES",
+                True,
+                "what's on her mind, her read on the person and her lessons go into her notes before a reply",
+            ),
+            Option(
                 "MAINTENANCE_MAX_MIN",
                 60,
                 "longest !maintenance keeps chat paused. after that she's back while it finishes in the background, "

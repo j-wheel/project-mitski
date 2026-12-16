@@ -50,6 +50,14 @@ class Downtime(Component):
                 self.persist()
             log.debug("saved for later: %s", what)
 
+    def put_back(self, key, row, spec=None):
+        if key in self.waiting:
+            return
+        self.waiting[key] = row
+        if spec:
+            self.specs[key] = spec
+            self.persist()
+
     def take(self, key):
         job = self.waiting.pop(key)
         if self.specs.pop(key, None) is not None:
@@ -106,6 +114,9 @@ class Downtime(Component):
         if kind == "reflect":
             uid = int(spec["uid"])
             return lambda: app.memory.reflect_now(uid)
+        if kind == "mind":
+            app.mind.queued = True
+            return lambda: app.mind.think_now()
         if kind == "look-up":
             topic, name = str(spec["topic"]), str(spec.get("name") or "")
             app.knowledge.pending.add(spec.get("key") or topic)
@@ -124,25 +135,44 @@ class Downtime(Component):
             return lambda: app.servers.update(guild, channel)
         return None
 
-    def _next(self):
+    def _due(self):
         if not self.waiting:
-            return None, ""
-        key = min(self.waiting, key=lambda k: self.waiting[k][0])
-        if time.time() - self.waiting[key][0] >= self.cfg.DOWNTIME_MAX_WAIT_H * 3600:
-            return key, "waited too long"
+            return []
+        now = time.time()
+        order = sorted(self.waiting, key=lambda k: self.waiting[k][0])
+        late = [
+            (k, "waited too long") for k in order if now - self.waiting[k][0] >= self.cfg.DOWNTIME_MAX_WAIT_H * 3600
+        ]
         why = self.resting()
-        return (key, why) if why else (None, "")
+        rest = [(k, why) for k in order if why and all(k != key for key, _ in late)]
+        return late + rest
+
+    def workers(self):
+        return max(1, int(getattr(self.app.gpu, "lanes", 1) or 1) - 1)
 
     async def tick(self):
         maintenance = getattr(self.app, "maintenance", None)
         if self.working or (maintenance is not None and maintenance.running) or getattr(self.app, "stopping", False):
             return
-        key, why = self._next()
-        if key is None:
+        ran = False
+        while not getattr(self.app, "stopping", False):
+            batch = self._due()[: self.workers()]
+            if not batch:
+                break
+            ran = True
+            await self._run_batch(batch)
+        if not ran:
             await self._spare_time()
-            return
-        since, make, what = self.take(key)
-        self.working = what
+
+    async def _run_batch(self, batch):
+        jobs = [(key, why, *self.take(key)) for key, why in batch]
+        self.working = " · ".join(what for _key, _why, _since, _make, what in jobs)
+        try:
+            await asyncio.gather(*(self._run_one(*job) for job in jobs))
+        finally:
+            self.working = ""
+
+    async def _run_one(self, key, why, since, make, what):
         self.overdue += why == "waited too long"
         log.info("%s (%s, waited %d min)", what, why, (time.time() - since) // 60)
         try:
@@ -150,7 +180,6 @@ class Downtime(Component):
         except Exception:
             log.warning("%s failed", what, exc_info=True)
         finally:
-            self.working = ""
             self.done += 1
 
     async def _spare_time(self):
